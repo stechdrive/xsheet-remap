@@ -2,6 +2,7 @@ import type { CutProject, TimelineEvent, TimingKey, TimingReferenceMark } from '
 import { keyInActiveProcess } from './process-timing'
 import { sheetTimingRoleForEvent, sheetTimingRoleForKey, timingEventValueKind } from './project-shared'
 import { timingReferenceAddress, timingReferenceMap } from './timing-reference'
+import { inheritTimingEnclosuresForKeys } from './linked-timing-enclosures'
 import { collectActionDrawings } from './action-cell-drawings'
 import { numberActionDrawings } from './action-cell-numbering'
 
@@ -29,7 +30,7 @@ export interface ActionCellTransferPlan {
 }
 
 /** Preserve Toei-style drawing reuse, then number numeric originals in ascending
- * order with unambiguous intervening drawings. Enclosures belong to occurrences.
+ * order with unambiguous intervening drawings. Enclosures do not affect numbering.
  */
 export function buildActionCellTransferPlan(project: CutProject, tracks = project.logicalSheet.paperTracks.map(track => track.paperTrack)): ActionCellTransferPlan {
   const keys = new Map(project.logicalSheet.keys.map(key => [key.keyId, key]))
@@ -93,7 +94,8 @@ export function applyActionCellTransferPlan(project: CutProject, plan: ActionCel
     const occupied = new Set(column.events.map(item => item.source.frame))
     for (const mark of project.logicalSheet.referenceMarks ?? []) if (mark.sheetRole === 'action' && mark.paperTrack === column.paperTrack && !occupied.has(mark.frame)) marks.push({ ...mark, sheetRole: 'cell' })
   }
-  return { ...project, logicalSheet: { ...project.logicalSheet, keys, events, referenceMarks: marks } }
+  const next = { ...project, logicalSheet: { ...project.logicalSheet, keys, events, referenceMarks: marks } }
+  return inheritTimingEnclosuresForKeys(next, keys.slice(project.logicalSheet.keys.length))
 }
 
 function idAllocator(prefix: string, ids: string[]): () => string {

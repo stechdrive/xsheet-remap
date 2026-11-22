@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildExportPlan,
+  buildClipRegistrationPlan,
   createDefaultProject,
   createKey,
+  createProjectDocumentFromCutProject,
   defaultCorrectionLayerId,
   INBETWEEN_KEY_ID,
   NULL_CELL_CSP_CELL_NAME,
   NULL_CELL_KEY_ID,
   registerAsset,
   setEvent,
+  setLinkedTimingReferenceRange,
   setTimingSpecialEvent,
   sheetTimingRoleForEvent,
   standardA3SheetTemplate,
@@ -74,7 +77,12 @@ describe('sheet timing keyboard input', () => {
     const repeated = setTimingValueAt(bound, timingHit('cell', 'A', 5), '1', 12, correctionLayer(project)).project
     const same = setTimingValueAt(repeated, timingHit('cell', 'A', 1), '1', 12, correctionLayer(project)).project
     expect(same.bindings).toEqual(bound.bindings)
-    const replaced = setTimingValueAt(same, timingHit('cell', 'A', 5), '4', 12, correctionLayer(project))
+    const marked = setLinkedTimingReferenceRange(same, { role: 'cell', paperTracks: ['A'], frameStart: 5, frameEnd: 5 }, 'circle')
+    expect(marked.logicalSheet.referenceMarks?.map(mark => mark.frame).sort()).toEqual([1, 5])
+    const clipPlan = (project: CutProject) => buildClipRegistrationPlan(createProjectDocumentFromCutProject(project), 'cell')
+    expect(clipPlan(marked)).toEqual(clipPlan(same))
+    expect(clipPlan(marked).folders.flatMap(folder => folder.cels)).toContainEqual({ name: 'scan_0042', assetId: image.asset.assetId })
+    const replaced = setTimingValueAt(marked, timingHit('cell', 'A', 5), '4', 12, correctionLayer(project))
     expect(replaced.project.bindings.find(binding => binding.keyId === first.keyId)).toEqual(bound.bindings[0])
     expect(replaced.project.bindings.find(binding => binding.keyId === replaced.keyId)).toMatchObject({ cspCellName: '4', materialState: 'unassigned' })
     expect(replaced.project.bindings.find(binding => binding.keyId === replaced.keyId)?.assetId).toBeUndefined()

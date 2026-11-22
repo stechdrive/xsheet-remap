@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ensureClipDocument, selectTimingProcess, timingForProcess } from '@xsheet-remap/core'
+import { ensureClipDocument, selectTimingProcess, setLinkedTimingReferenceRange, timingForProcess } from '@xsheet-remap/core'
 import {
   addOverlayPaperTrack, createDefaultProject, createOrSetEvent, digitalStandardSheetTemplate,
   registerAsset, setEvent, setTimingSpecialEvent, sheetTimingRoleForEvent, standardA3SheetTemplate,
@@ -33,6 +33,26 @@ function boundDrawing(project: CutProject, role: SheetTimingRole, track: string,
 }
 
 describe('timing clipboard across ACTION, CEL and additional columns', () => {
+  it('pastes the destination label’s enclosure and preserves its registered image', () => {
+    const source = boundDrawing(createDefaultProject(), 'action', 'A', 'original.png')
+    const target = boundDrawing(source.project, 'action', 'B', 'another.png')
+    const mark = (project: CutProject, track: string, shape: 'circle' | 'triangle') =>
+      setLinkedTimingReferenceRange(project, { role: 'action', paperTracks: [track], frameStart: 1, frameEnd: 1 }, shape)
+    const marked = mark(mark(target.project, 'A', 'triangle'), 'B', 'circle')
+    const clipboard = buildTimingClipboard(marked, range('action', ['A'], 1, 1), 'copy')
+    const paste = (project: CutProject, track: string) =>
+      pasteTimingClipboardToProject(project, clipboard, { role: 'action', paperTrack: track, frameStart: 5, frameEnd: 5 }, 'overwrite', 'notation')
+    const result = paste(paste(marked, 'B'), 'C')
+    expect(result.logicalSheet.referenceMarks).toEqual([
+      { paperTrack: 'A', sheetRole: 'action', frame: 1 },
+      { paperTrack: 'B', sheetRole: 'action', frame: 1, shape: 'circle' },
+      { paperTrack: 'B', sheetRole: 'action', frame: 5, shape: 'circle' },
+      { paperTrack: 'C', sheetRole: 'action', frame: 5 },
+    ])
+    expect(result.bindings).toEqual(marked.bindings)
+    expect(events(result, 'action', 'B').map(event => event.keyId)).toEqual([target.key.keyId, target.key.keyId])
+  })
+
   it('copies notation into another process with separate keys and never changes the source timing', () => {
     const initial = ensureClipDocument(createDefaultProject()), base = initial.correctionLayers[0].layerId, other = initial.correctionLayers.find(layer => layer.layerId !== base)!.layerId
     initial.logicalSheet.processTimings = { activeProcessId: base, inactive: {} }

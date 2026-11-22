@@ -1,6 +1,7 @@
-import type { CellBinding, CutProject, PaperTrackName, SheetTimingRole, TimelineEvent, TimingKey, TimingSpecialMarker } from './types'
+import type { CellBinding, CutProject, PaperTrackName, SheetTimingRole, TimelineEvent, TimingEnclosure, TimingKey, TimingSpecialMarker } from './types'
 import { nextId, withoutUndefined } from './core-utils'
 import { keyInActiveProcess, selectTimingProcess } from './process-timing'
+import { inheritTimingEnclosure, inheritTimingEnclosuresForKeys } from './linked-timing-enclosures'
 import { setTimingReferenceAt } from './timing-reference'
 import { registerTimingChange, replaceTimingEvent, timingKeyIndex } from './timing-index'
 import { DEFAULT_EXPORT_TIMING_ROLE, DEFAULT_SHEET_TIMING_ROLE } from './project-constants'
@@ -61,7 +62,7 @@ export function setEvent(
   frame: number,
   keyId: string,
   sheetRole: SheetTimingRole = DEFAULT_SHEET_TIMING_ROLE,
-  options: { fontSizePx?: number; fontSizeMode?: TimelineEvent['fontSizeMode']; source?: TimelineEvent['source'] } = {},
+  options: { fontSizePx?: number; fontSizeMode?: TimelineEvent['fontSizeMode']; source?: TimelineEvent['source']; defaultEnclosure?: TimingEnclosure } = {},
 ): CutProject {
   ensurePaperTrack(project, paperTrack)
   if (!isSpecialTimingKeyId(keyId)) {
@@ -87,7 +88,7 @@ export function setEvent(
     role: sheetRole, paperTrack, frameStart: frame, frameEnd: frame,
     eventIds: [...project.logicalSheet.events.filter(item => sameEventTarget(item, paperTrack, frame, sheetRole)).map(item => item.eventId), event.eventId],
   }, event)
-  return { ...project, logicalSheet: { ...project.logicalSheet, events } }
+  return inheritTimingEnclosure(project, { ...project, logicalSheet: { ...project.logicalSheet, events } }, event, options.defaultEnclosure)
 }
 
 export function setTimingSpecialEvent(
@@ -98,7 +99,7 @@ export function setTimingSpecialEvent(
   sheetRole: SheetTimingRole = DEFAULT_SHEET_TIMING_ROLE,
   options: { fontSizePx?: number; fontSizeMode?: TimelineEvent['fontSizeMode']; source?: TimelineEvent['source'] } = {},
 ): CutProject {
-  return setEvent(setTimingReferenceAt(project, paperTrack, frame, sheetRole, false), paperTrack, frame, timingSpecialMarkerKeyId(marker), sheetRole, options)
+  return setEvent(project, paperTrack, frame, timingSpecialMarkerKeyId(marker), sheetRole, options)
 }
 
 export function clearEvent(
@@ -108,7 +109,9 @@ export function clearEvent(
   sheetRole: SheetTimingRole = DEFAULT_SHEET_TIMING_ROLE,
 ): CutProject {
   const events = project.logicalSheet.events.filter(item => !sameEventTarget(item, paperTrack, frame, sheetRole))
-  if (events.length === project.logicalSheet.events.length) return project
+  const marked = project.logicalSheet.referenceMarks?.some(mark => mark.frame === frame && mark.paperTrack === paperTrack && mark.sheetRole === sheetRole)
+  const cleared = marked ? setTimingReferenceAt(project, paperTrack, frame, sheetRole, false) : project
+  if (events.length === project.logicalSheet.events.length) return cleared
   registerTimingChange(project.logicalSheet.events, events, {
     role: sheetRole, paperTrack, frameStart: frame, frameEnd: frame,
     eventIds: project.logicalSheet.events.filter(item => sameEventTarget(item, paperTrack, frame, sheetRole)).map(item => item.eventId),
@@ -116,7 +119,7 @@ export function clearEvent(
   return {
     ...project,
     logicalSheet: {
-      ...project.logicalSheet,
+      ...cleared.logicalSheet,
       events,
     },
   }
@@ -366,7 +369,8 @@ export function updateKey(project: CutProject, keyId: string, updates: { display
     }
   }
   const cleanUpdates = withoutUndefined(updates)
-  const nextKeys = project.logicalSheet.keys.map(item => item.keyId === keyId ? { ...item, ...cleanUpdates } : item)
+  const renamed = { ...key, ...cleanUpdates }
+  const nextKeys = project.logicalSheet.keys.map(item => item.keyId === keyId ? renamed : item)
   let next: CutProject = { ...project, logicalSheet: { ...project.logicalSheet, keys: nextKeys } }
   if (updates.displayLabel) {
     for (const slot of next.cspTrackSlots.filter(item => item.paperTrack === key.paperTrack)) {
@@ -382,5 +386,6 @@ export function updateKey(project: CutProject, keyId: string, updates: { display
       }
     }
   }
-  return next
+  return key.displayLabel !== renamed.displayLabel || sheetTimingRoleForKey(key) !== sheetTimingRoleForKey(renamed)
+    ? inheritTimingEnclosuresForKeys(next, [renamed]) : next
 }

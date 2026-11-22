@@ -25,6 +25,28 @@ const cell = (role: 'action' | 'cell', frame: number) => document.querySelector(
 const ghost = (track: string, frame: number) => document.querySelector(`[data-transfer-track="${track}"][data-transfer-frame="${frame}"]`)
 const openTransfer = () => fireEvent.click(screen.getByRole('menuitem', { name: 'CEL欄に転記…' }))
 
+it('links earlier and later entries of A6 and removes their enclosures together from any one of them', () => {
+  const { sheet, menu } = setup()
+  const enter = (frame: number) => { clickTemplateFrame(sheet, 'action', 'A', frame); enterTimingValue('6') }
+  const enclose = (frame: number, name: string) => {
+    menu('action', frame)
+    fireEvent.click(screen.getByRole('menuitem', { name: '囲み' }))
+    fireEvent.click(screen.getByRole('menuitem', { name }))
+  }
+  enter(1); enter(5)
+  enclose(5, '参考記号を付加（△）')
+  enter(9)
+  const entries = () => [1, 5, 9].map(frame => cell('action', frame)!)
+  expect(entries().map(entry => entry.querySelector('.eventText')?.textContent)).toEqual(['6', '6', '6'])
+  expect(entries().every(entry => entry.querySelector('polygon.eventReferenceSymbol'))).toBe(true)
+  enclose(1, '丸囲みを付加（○）')
+  expect(entries().every(entry => entry.querySelector('ellipse.eventReferenceSymbol'))).toBe(true)
+  enclose(9, '囲み（○・△）を解除')
+  expect(entries().every(entry => !entry.querySelector('.eventReferenceSymbol'))).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: uiText.actions.undo }))
+  expect(entries().every(entry => entry.querySelector('ellipse.eventReferenceSymbol'))).toBe(true)
+})
+
 it('adds circles to existing ACTION entries in a range, keeping holds, symbols, CEL and triangles intact', () => {
   const { sheet, menu } = setup()
   for (const [frame, value] of [[1, '12'], [5, 'あ'], [9, '3']] as const) {

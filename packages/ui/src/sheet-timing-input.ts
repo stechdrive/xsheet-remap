@@ -6,9 +6,6 @@ import {
   NULL_CELL_KEY_ID,
   REVERSE_SHEET_KEY_ID,
   setEvent,
-  setTimingReferenceAt,
-  timingReferenceAddress,
-  timingReferenceMap,
   setTimingSpecialEvent,
   sheetTimingRoleForEvent,
   uniqueCspCellNameForSlot,
@@ -30,9 +27,6 @@ export function setTimingValueAt(
   if (!hit.paperTrack) return { project, keyId: null }
   const value = rawValue.trim()
   const sheetRole = sheetRoleForHit(hit)
-  const finish = (next: CutProject, keyId: string) => ({ project: circleOnInput
-    && timingReferenceMap(next.logicalSheet.referenceMarks).get(timingReferenceAddress({ paperTrack: hit.paperTrack!, sheetRole, frame: hit.frame })) !== 'triangle'
-    ? setTimingReferenceAt(next, hit.paperTrack!, hit.frame, sheetRole, 'circle') : next, keyId })
   if (!value) return { project: clearEvent(project, hit.paperTrack, hit.frame, sheetRole), keyId: null }
   if (value === '/') {
     return {
@@ -56,8 +50,10 @@ export function setTimingValueAt(
   const projectWithLeadingBlank = ensureLeadingBlankBeforeFirstKey(project, hit.paperTrack, hit.frame, sheetRole)
   // Sheet entry selects a cell for this frame; renaming a shared key belongs to the cell editor.
   const created = createKey(projectWithLeadingBlank, hit.paperTrack, value, 'manual', value, sheetRole)
-  const withEvent = setEvent(created.project, hit.paperTrack, hit.frame, created.key.keyId, sheetRole, { fontSizePx, fontSizeMode })
-  return finish(registerTimingKey(withEvent, created.key.keyId, correctionLayerId), created.key.keyId)
+  const withEvent = setEvent(created.project, hit.paperTrack, hit.frame, created.key.keyId, sheetRole, {
+    fontSizePx, fontSizeMode, defaultEnclosure: circleOnInput ? 'circle' : undefined,
+  })
+  return { project: registerTimingKey(withEvent, created.key.keyId, correctionLayerId), keyId: created.key.keyId }
 }
 
 function ensureLeadingBlankBeforeFirstKey(

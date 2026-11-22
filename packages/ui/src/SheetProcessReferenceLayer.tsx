@@ -5,6 +5,7 @@ import { eventRectsForPages } from './sheet-layers-hit-geometry'
 import { PaperCellCarryLayer } from './PaperCellCarryLayer'
 import { TimingCellText } from './TimingCellText'
 import { TimingEventSymbol } from './TimingEventSymbol'
+import { TimingReferenceSymbol } from './TimingReferenceSymbol'
 
 /** Reference-only drawing: never supplies hits, selections, keys or export content. */
 export function SheetProcessReferenceLayer({ project, template, page }: { project: CutProject; template: SheetTemplate; page: SheetPage }) {
@@ -29,6 +30,7 @@ function ProcessReferenceDrawing({ project, template, page }: { project: CutProj
       {lines.map((item, index) => <path key={`${item.eventId}:${index}`} d={sheetContinuationPathData(item.path)} fill="none" stroke="#70888a" opacity="0.5" strokeWidth={item.strokeWidth} />)}
       <PaperCellCarryLayer context={context} page={page} occupied={visibleActive} textClassName="baseProcessText" />
       {reference.filter(item => !visibleActive.has(address(item.event))).map(item => <g key={item.event.eventId} data-base-frame={item.event.frame} data-base-value={item.displayLabel}>
+        {item.textLayout.reference && <TimingReferenceSymbol geometry={item.textLayout.reference} pageSize={context.pageSize} />}
         {item.eventKind === 'cell' ? <TimingCellText className="baseProcessText" layout={item.textLayout} rect={item.rect} pageSize={context.pageSize} /> : <TimingEventSymbol kind={item.eventKind} rect={item.rect} pageSize={context.pageSize} />}
       </g>)}
     </g>

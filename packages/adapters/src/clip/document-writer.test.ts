@@ -13,6 +13,8 @@ import { readClipLayerPreview } from './preview'
 import { ensureTrackLabelStorage } from './test-support/track-labels'
 import { addClipImages, addOverlayPaperTrack, createDefaultProject, createProjectDocumentFromCutProject, ensureClipDocument } from '@xsheet-remap/core'
 import { moveClipLayer, remapClipTracks, selectTimingProcess, sortClipCelsByName, suggestClipProcessColumns } from '@xsheet-remap/core'
+import { setLinkedTimingReferenceRange, timingForProcess, updateSheetKeyDisplayLabel } from '@xsheet-remap/core'
+import { decodeProjectFileBytes, encodeProjectArchive } from '../projectArchive'
 
 const require = createRequire(import.meta.url)
 const seed = new Uint8Array(readFileSync(new URL('./blank.clip', import.meta.url)))
@@ -33,6 +35,58 @@ function save(document: CutGroupProjectDocument, images = {}) { return writeClip
 function change(document: CutGroupProjectDocument, fn: (project: ReturnType<typeof activeCutProjectFromDocument>) => ReturnType<typeof activeCutProjectFromDocument>) { return updateActiveCutProjectInDocument(document, fn(activeCutProjectFromDocument(document))) }
 
 describe('editable CLIP document preservation', () => {
+  it('keeps two separately registered drawings and their native timings byte-identical after linked sheet enclosure edits', async () => {
+    const sources = [
+      { id: 'base', process: '作画', cel: 'scan-original', frames: [0, 8], rgba: [240, 16, 32, 255] },
+      { id: 'fix', process: '修正', cel: 'redraw-fix', frames: [2, 12], rgba: [12, 48, 230, 255] },
+    ]
+    const plan: ClipRegistrationPlan = {
+      projectId: 'enclosures',
+      folders: sources.map(s => ({ id: s.id, name: 'A', path: [s.process], cels: [{ name: s.cel, assetId: s.id }] })),
+      timelines: [{ id: 'cut', name: 'C001', fps: 24, duration: 24, tracks: sources.map(s => ({
+        folderId: s.id, frames: s.frames.map(frame => ({ frame, value: s.cel })),
+      })) }],
+    }
+    const images = Object.fromEntries(sources.map(s => [s.id, { width: 1, height: 1, channels: 4 as const, data: Uint8Array.from(s.rgba) }]))
+    const original = await writeClip(SQL, seed, { plan, canvas, fit: 'crop', images })
+    const parsed = await readClip(SQL, original.bytes, 'two-processes.clip')
+    const folders = clipImportFolders(parsed.nodes)
+    const document = openClipDocument(parsed, clipSourceDataUrl(original.bytes), { role: 'action', timelineIds: [parsed.timelines[0].id],
+      columns: suggestClipProcessColumns(parsed, folders.map(folder => folder.id)) })
+    let project = activeCutProjectFromDocument(document)
+    for (const key of project.logicalSheet.keys) project = updateSheetKeyDisplayLabel(project, key.keyId, '6')
+    const baseline = updateActiveCutProjectInDocument(document, project)
+    const range = { role: 'action' as const, paperTracks: ['A'], frameStart: 1, frameEnd: 1 }
+    const [baseId, fixId] = sources.map(s => project.correctionLayers.find(layer => layer.label.split('／').at(-1) === s.process)!.layerId)
+    const base = selectTimingProcess(project, baseId)
+    const marked = setLinkedTimingReferenceRange(base, range, 'circle')
+    const triangle = setLinkedTimingReferenceRange(selectTimingProcess(marked, fixId), { ...range, frameStart: 13, frameEnd: 13 }, 'triangle')
+    for (const [i, id] of [baseId, fixId].entries()) {
+      expect(timingForProcess(triangle.logicalSheet, id).referenceMarks).toEqual(sources[i].frames.map(frame => ({
+        paperTrack: 'A', sheetRole: 'action', frame: frame + 1,
+      })))
+    }
+    expect(triangle.bindings).toBe(base.bindings)
+    const edited = updateActiveCutProjectInDocument(document, triangle)
+    expect(buildClipRegistrationPlan(edited, 'action')).toEqual(buildClipRegistrationPlan(baseline, 'action'))
+    const { document: restored } = await decodeProjectFileBytes(await encodeProjectArchive(edited))
+    const restoredSheet = activeCutProjectFromDocument(restored).logicalSheet
+    for (const id of [baseId, fixId]) expect(timingForProcess(restoredSheet, id).referenceMarks).toEqual(timingForProcess(triangle.logicalSheet, id).referenceMarks)
+    const saved = await save(restored)
+    expect(saved.bytes).toEqual(original.bytes)
+    const reopened = await readClip(SQL, saved.bytes, 'enclosed.clip')
+    expect(reopened.timelines).toEqual(parsed.timelines)
+    const container = new ClipContainer(SQL, saved.bytes)
+    try {
+      for (const source of sources) {
+        const node = reopened.layers!.find(layer => layer.name === source.cel)!
+        const raster = readLayerPixels(container, container.row('Layer', node.sourceLayerId!))
+        const offset = (Math.ceil((canvas.height - 1) / 2) * raster.width + Math.ceil((canvas.width - 1) / 2)) * 4
+        expect([...raster.data.slice(offset, offset + 4)]).toEqual(source.rgba)
+      }
+    } finally { container.close() }
+  })
+
   it('inserts differently sized document images with their original pixels and integer centering', async () => {
     const { document, folder } = await setup()
     const changed = change(document, project => addClipLayers(project, [

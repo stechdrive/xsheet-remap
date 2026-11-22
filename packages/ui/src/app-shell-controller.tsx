@@ -10,7 +10,7 @@ import { applySheetLabelNormalizationPlan, updateSheetKeyDisplayLabel, type Shee
 import type { CutGroupProjectDocument } from '@xsheet-remap/core'
 import { nextProjectTimingHit } from './sheetTimingNavigation'
 import { projectTimingHitForFrame } from './sheet-layers-hit-geometry'
-import { addTimingCirclesToEntries, setTimingReferenceAt, setTimingReferenceRange, buildActionCellTransferPlan, applyActionCellTransferPlan, type ActionCellTransferPlan, type TimingEnclosure } from '@xsheet-remap/core'
+import { addTimingCirclesToEntries, setLinkedTimingReferenceRange, buildActionCellTransferPlan, applyActionCellTransferPlan, type ActionCellTransferPlan, type TimingEnclosure } from '@xsheet-remap/core'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { RemapWorkMode } from './RemapWorkspaceBar'
 import type { PendingClipImageDrop } from './ClipImageDropDialog'
@@ -885,7 +885,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     const range = isPointEventRangeForUi(rangeSelection) && rangeContainsHit(rangeSelection, hit)
       ? { ...rangeSelection, paperTracks: rangePaperTracks(rangeSelection) }
       : { role: hit.role, paperTracks: [hit.paperTrack], frameStart: hit.frame, frameEnd: hit.frame }
-    commitProject(setTimingReferenceRange(sourceProject, range, enabled))
+    commitProject(setLinkedTimingReferenceRange(sourceProject, range, enabled))
   }
   function handleAddTimingCirclesToEntries(hit: SheetHit) {
     if (activeSheetRevision.protected) return
@@ -914,7 +914,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     if (!hit.paperTrack) return
     const sourceProject = commitTimingDraft(false)
     const sheetRole = sheetRoleForHit(hit)
-    const next = setTimingReferenceAt(clearEvent(sourceProject, hit.paperTrack, hit.frame, sheetRole), hit.paperTrack, hit.frame, sheetRole, false)
+    const next = clearEvent(sourceProject, hit.paperTrack, hit.frame, sheetRole)
     commitProject(next)
     if (typeof hit.pageIndex === 'number') setActivePageIndex(hit.pageIndex, next)
     setSelectionFromHit(hit, next, null)
@@ -1033,7 +1033,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
       return
     }
     if (!selection.hit?.paperTrack) return
-    const next = setTimingReferenceAt(clearEvent(sourceProject, selection.hit.paperTrack, selection.hit.frame, sheetRoleForHit(selection.hit)), selection.hit.paperTrack, selection.hit.frame, sheetRoleForHit(selection.hit), false)
+    const next = clearEvent(sourceProject, selection.hit.paperTrack, selection.hit.frame, sheetRoleForHit(selection.hit))
     commitProject(next)
     setSelectionFromHit(selection.hit, next, null)
   }

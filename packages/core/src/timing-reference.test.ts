@@ -33,7 +33,7 @@ describe('reference notation', () => {
     expect(undoHistory(history).present).toEqual(source)
     expect(redoHistory(undoHistory(history)).present).toEqual(result)
   })
-  it('marks occurrences without changing registered cels, event holds or bindings; survives typing and removes independently', () => {
+  it('keeps a mark on a hold local until a number is entered there, then links the matching entries', () => {
     const created = createKey(createDefaultProject(), 'A', '123', 'manual', undefined, 'cell')
     const source = setEvent(setEvent(created.project, 'A', 1, created.key.keyId, 'cell'), 'A', 5, created.key.keyId, 'cell')
     let marked = setTimingReferenceAt(source, 'A', 1, 'cell', true)
@@ -44,7 +44,7 @@ describe('reference notation', () => {
     expect(marked.logicalSheet.referenceMarks?.map(mark => mark.frame)).toEqual([1, 3])
     expect(setTimingReferenceAt(marked, 'A', 1, 'cell', true)).toBe(marked)
     const typed = setEvent(marked, 'A', 3, created.key.keyId, 'cell')
-    expect(typed.logicalSheet.referenceMarks).toEqual(marked.logicalSheet.referenceMarks)
+    expect(typed.logicalSheet.referenceMarks?.map(mark => mark.frame)).toEqual([1, 3, 5])
     const cleared = setTimingReferenceAt(typed, 'A', 3, 'cell', false)
     expect(cleared.logicalSheet.events).toBe(typed.logicalSheet.events)
     const special = setTimingSpecialEvent(marked, 'A', 3, 'inbetween', 'cell')

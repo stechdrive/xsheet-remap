@@ -31,16 +31,19 @@ export function createTimingClipboardWriter(clipboard: TimingClipboard, targetRo
   return (project: CutProject, paperTrack: string, frame: number, item: ClipboardItem): CutProject => {
     project = setTimingReferenceAt(project, paperTrack, frame, targetRole, false)
     // An empty marked cell carries notation without introducing a timing event.
-    const withReference = (next: CutProject) => item.reference ? setTimingReferenceAt(next, paperTrack, frame, targetRole, item.reference) : next
-    if (item.kind === 'empty') return withReference(clearEvent(project, paperTrack, frame, targetRole))
-    const eventOptions = { fontSizePx: item.fontSizePx, fontSizeMode: item.fontSizeMode, source: item.source }
+    if (item.kind === 'empty') {
+      const cleared = clearEvent(project, paperTrack, frame, targetRole)
+      return item.reference ? setTimingReferenceAt(cleared, paperTrack, frame, targetRole, item.reference) : cleared
+    }
+    const eventOptions = { fontSizePx: item.fontSizePx, fontSizeMode: item.fontSizeMode, source: item.source,
+      defaultEnclosure: item.reference === true ? 'triangle' as const : item.reference || undefined }
     if (item.kind !== 'key') return setTimingSpecialEvent(project, paperTrack, frame, item.kind, targetRole, eventOptions)
 
     const trackKeys = mappedKeys.get(paperTrack) ?? new Map<string | ClipboardItem, string>()
     mappedKeys.set(paperTrack, trackKeys)
     const identity = item.keyId ?? item
     const mappedKey = trackKeys.get(identity)
-    if (mappedKey) return withReference(setEvent(project, paperTrack, frame, mappedKey, targetRole, eventOptions))
+    if (mappedKey) return setEvent(project, paperTrack, frame, mappedKey, targetRole, eventOptions)
 
     const sourceKey = item.keyId ? project.logicalSheet.keys.find(key => key.keyId === item.keyId) : undefined
     const reusableSourceKey = sourceKey
@@ -55,7 +58,7 @@ export function createTimingClipboardWriter(clipboard: TimingClipboard, targetRo
       ? created.project
       : applyClipboardBindings(created.project, created.key.keyId, paperTrack, item, bindingPolicy)
     trackKeys.set(identity, created.key.keyId)
-    return withReference(setEvent(next, paperTrack, frame, created.key.keyId, targetRole, eventOptions))
+    return setEvent(next, paperTrack, frame, created.key.keyId, targetRole, eventOptions)
   }
 }
 

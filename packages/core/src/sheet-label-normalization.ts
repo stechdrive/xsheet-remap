@@ -1,5 +1,6 @@
 import type { CutProject, SheetTimingRole } from './types'
 import { keyInActiveProcess } from './process-timing'
+import { inheritTimingEnclosuresForKeys } from './linked-timing-enclosures'
 import { isNullLabel, isSpecialTimingKeyId, normalizeTimingKeyDisplayLabel, sheetTimingRoleForEvent, sheetTimingRoleForKey } from './project-shared'
 
 /** Reserve all registered numbers in the target column, including unused cels. */
@@ -25,8 +26,9 @@ export function updateSheetKeyDisplayLabel(project: CutProject, keyId: string, v
     throw new Error('同じ列にそのシート表記のセルがすでにあります。別の表記を指定してください。')
   }
   if (key.displayLabel === label && key.paperToken === label) return project
-  return { ...project, logicalSheet: { ...project.logicalSheet, keys: project.logicalSheet.keys.map(item =>
-    item.keyId === keyId ? { ...item, displayLabel: label, paperToken: label } : item) } }
+  const renamed = { ...key, displayLabel: label, paperToken: label }
+  const next = { ...project, logicalSheet: { ...project.logicalSheet, keys: project.logicalSheet.keys.map(item => item === key ? renamed : item) } }
+  return inheritTimingEnclosuresForKeys(next, [renamed])
 }
 
 export function ensureAssetSheetLabel(project: CutProject, keyId: string): CutProject {
@@ -105,8 +107,9 @@ export function applySheetLabelNormalizationPlan(project: CutProject, plan: Shee
   const changes = new Map(current.items.filter(item => item.currentLabel !== item.nextLabel).map(item => [item.keyId, item.nextLabel]))
   if (!changes.size) return project
   // Apply simultaneously: swaps must not merge cells or trigger updateKey's CSP-name coupling.
-  return { ...project, logicalSheet: { ...project.logicalSheet, keys: project.logicalSheet.keys.map(key => {
+  const keys = project.logicalSheet.keys.map(key => {
     const label = changes.get(key.keyId)
     return label === undefined ? key : { ...key, displayLabel: label, paperToken: label }
-  }) } }
+  })
+  return inheritTimingEnclosuresForKeys({ ...project, logicalSheet: { ...project.logicalSheet, keys } }, keys.filter(key => changes.has(key.keyId)))
 }

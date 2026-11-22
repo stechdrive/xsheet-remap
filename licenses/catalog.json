@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "inputs": {
     "apps/desktop/src-tauri/Cargo.toml": "f72ecc9c43efd5c22c5488a5001a19cfb34369259a818a425492ad30ec023855",
-    "apps/desktop/src-tauri/Cargo.lock": "d1b94be0f7f085c3e52dc6dc94806f9570c892861a3dfbf4b2273ebf4298d613",
+    "apps/desktop/src-tauri/Cargo.lock": "7ffbfcf2db570a32679e8065ae4fe7a2344c38a720f460cd279af239f9b7fa13",
     "apps/sheet-corrector/src-tauri/Cargo.toml": "3c8c986bee9cdc08cd23b84ba31ce30ebc7b949c31ead5584dc9fbdd521fdc9f",
-    "apps/sheet-corrector/src-tauri/Cargo.lock": "216c3c722f442d778c97d061849f6839529f55d70a6abadcd74d9d49ae7ca257",
+    "apps/sheet-corrector/src-tauri/Cargo.lock": "3d78f9321747497bea1ea9a73ddfede2606bcf255259e289dc29a609367c6de9",
     "native/desktop-runtime/Cargo.toml": "107dcff05533cf64097c60b803ecad745dbae22abb136f7f5050a8aee01bf03e",
     "licenses/supplemental.json": "bef83db2cb99b07a67fe362099d930daac9efe0e3a64a4da6d3b0be5cfd3d5a0",
     "licenses/upstream/qrcode-generator-mit.txt": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c",
@@ -92,7 +92,7 @@
     "cargo:flate2@1.1.10",
     "cargo:fnv@1.0.7",
     "cargo:foldhash@0.2.0",
-    "cargo:form_urlencoded@1.2.2",
+    "cargo:form_urlencoded@1.2.3",
     "cargo:generic-array@0.14.7",
     "cargo:getrandom@0.3.4",
     "cargo:getrandom@0.4.3",
@@ -241,7 +241,7 @@
     "cargo:typenum@1.20.1",
     "cargo:unicode-ident@1.0.27",
     "cargo:unicode-segmentation@1.13.3",
-    "cargo:url@2.5.8",
+    "cargo:url@2.5.9",
     "cargo:urlpattern@0.6.0",
     "cargo:utf8_iter@1.0.4",
     "cargo:uuid@1.28.0",
@@ -1454,12 +1454,12 @@
       ]
     },
     {
-      "id": "cargo:form_urlencoded@1.2.2",
+      "id": "cargo:form_urlencoded@1.2.3",
       "group": "windows",
       "name": "form_urlencoded",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/form_urlencoded/1.2.2",
+      "source": "https://crates.io/crates/form_urlencoded/1.2.3",
       "textIds": [
         "143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4",
         "20c7855c364d57ea4c97889a5e8d98470a9952dade37bd9248b9a54431670e5e"
@@ -3213,12 +3213,12 @@
       ]
     },
     {
-      "id": "cargo:url@2.5.8",
+      "id": "cargo:url@2.5.9",
       "group": "windows",
       "name": "url",
-      "version": "2.5.8",
+      "version": "2.5.9",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/url/2.5.8",
+      "source": "https://crates.io/crates/url/2.5.9",
       "textIds": [
         "143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4",
         "b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5"

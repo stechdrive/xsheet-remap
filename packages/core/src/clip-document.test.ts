@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addClipImages, addClipLayers, bindClipCel, clipEffectiveCel, createClipNode, deleteClipLayer, ensureClipDocument, moveClipLayer, setClipTarget, updateClipLayer } from './clip-document'
 import { activeCutProjectFromDocument, createProjectDocumentFromCutProject, parseProjectDocument, updateActiveCutProjectInDocument } from './project-documents'
 import { createDefaultProject } from './project-model'
+import { createStackGuideLabel } from './project-stack-guides'
 import { commitHistory, createProjectHistory, redoHistory, undoHistory } from './project-commands'
 
 function setup() {
@@ -11,6 +12,20 @@ function setup() {
 }
 
 describe('CLIP document identity and operations', () => {
+  it('upgrades independent BG and BOOK registrations with the same registration ID', () => {
+    let source = createDefaultProject()
+    for (const label of ['BG', 'BOOK']) source = createStackGuideLabel(source, { label, gapIndex: 0 }).project
+    source.assets.push({ assetId: 'shared', binId: 'root', role: 'cell-material', displayName: 'shared.png', originalFileName: 'shared.png', source: { kind: 'unresolved' } })
+    for (const guide of source.stackGuideLabels) guide.registrations![0]!.assetIds = ['shared']
+    const project = ensureClipDocument(source)
+    const doc = parseProjectDocument(createProjectDocumentFromCutProject(project)).clipDocument!
+    const folders = doc.nodes.filter(node => ['BG', 'BOOK'].includes(node.name) && node.kind === 'folder')
+    expect(folders.map(node => node.name).sort()).toEqual(['BG', 'BOOK'])
+    for (const folder of folders) {
+      expect(doc.nodes.filter(node => node.parentId === folder.id).map(node => node.assetId)).toEqual(['shared'])
+    }
+  })
+
   it('preserves media and label metadata through project persistence, and prevents media from becoming image cels', () => {
     const { project, target, slot } = setup()
     const folder = createClipNode('音声・動画', 'folder', null, 'media')

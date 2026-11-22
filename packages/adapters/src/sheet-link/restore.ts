@@ -12,7 +12,7 @@ export interface OpenedSheetLink { workspace?: { project: CutProject; template: 
 function header(packet: SheetLinkPage) {
   const s = packet.sheet
   return JSON.stringify([s.group, packet.pages, s.title, s.episode, s.scene, s.cut, s.fps, s.origin, s.duration,
-  s.pre, s.post, s.digital, s.names, s.vacant])
+  s.pre, s.post, s.digital, s.names, s.vacant, s.guides])
 }
 
 export function restoreSheetLink(current: SheetLinkPage, others: SheetLinkPage[] = []): OpenedSheetLink {
@@ -32,6 +32,8 @@ export function restoreSheetLink(current: SheetLinkPage, others: SheetLinkPage[]
   sheet.durationFrames = s.duration
   sheet.workRange = { preRollFrames: s.pre, postRollFrames: s.post, showPreRoll: !!s.pre, showPostRoll: !!s.post }
   sheet.vacantPaperColumns = s.vacant
+  // Guides describe the entire sheet and are repeated on partial pages. Restore them once.
+  project.stackGuideLabels = s.guides.map((guide, i) => ({ ...guide, labelId: 'qr-guide-' + i, assetIds: [] }))
   project.sheetView.activePageId = 'page_' + current.page
   if (pages.length > 1) project.sheetView.viewMode = 'single-page'
   const keys = new Map<string, string>(), events = new Set<string>(), marks = new Set<string>(), cues = new Set<number>()
@@ -129,6 +131,7 @@ export function openSheetLink(hash: string, storage?: Pick<Storage, 'getItem' | 
     const prefix = 'xsheet-remap:qr:1:' + id + ':', others: SheetLinkPage[] = []
     let saved = true, tooLarge = false, digitsRead = digits.length, eventsRead = 0
     if (current.pages > 1 && !(current.whole && !current.omitted)) {
+      const identity = header(current)
       for (let i = 1; i <= current.pages; i++) {
         try {
           const data = storage?.getItem(prefix + i)
@@ -139,12 +142,14 @@ export function openSheetLink(hash: string, storage?: Pick<Storage, 'getItem' | 
               break
             }
             const part = decodeSheetLink(data)
-            if (part.page === i && header(part) === header(current)) {
-              eventsRead += part.sheet.columns.reduce((n, c) => n + c.points.length + c.marks.length, 0)
+            if (part.page === i && header(part) === identity) {
+              eventsRead += part.sheet.columns.reduce((n, c) => n + c.points.length + c.marks.length, part.sheet.guides.length)
               if (eventsRead > MAX_LINK_EVENTS * 2) {
                 tooLarge = true
                 break
               }
+              // All matching pages repeat the same labels. Keep one decoded copy in memory.
+              part.sheet.guides = current.sheet.guides
               others.push(part)
             }
           }

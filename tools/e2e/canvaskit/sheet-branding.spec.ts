@@ -4,7 +4,7 @@ import type { Download } from '@playwright/test'
 import { expect, test, type Page } from './fixtures'
 import { activateControl } from './input'
 import { createProjectDocumentFromCutProject, createProjectFromTemplate, digitalStandardSheetTemplate,
-  createRecognizedEvent, standardA3SheetTemplate, updateLogicalSheetSettings } from '../../../packages/core/src/index'
+  createRecognizedEvent, createStackGuideLabel, standardA3SheetTemplate, updateLogicalSheetSettings } from '../../../packages/core/src/index'
 import { encodeProjectArchive } from '../../../packages/adapters/src/projectArchive'
 import { buildTemplateChromeRenderModel } from '../../../packages/ui/src/templateEditorGeometry'
 import { SHEET_LINK_PREFIX, decodeSheetLink } from '../../../packages/adapters/src/sheet-link/packet'
@@ -150,6 +150,63 @@ test('scans two exported pages with the second QR in MEMO and opens its editable
   await expect(scanned.locator('[data-timeline-event-role="cell"][data-timeline-event-frame="145"]')).toHaveCount(template.defaults.paperTracks.length)
   await scanned.close()
 })
+
+for (const template of [standardA3SheetTemplate, digitalStandardSheetTemplate]) {
+  test(`printed QR restores editable BG and BOOK at their original columns on ${template.name}`, async ({ page }, info) => {
+    let project = updateLogicalSheetSettings(createProjectFromTemplate(template), { durationFrames: 48 })
+    project = createStackGuideLabel(project, { label: 'BG', gapIndex: 0, displayRole: 'action', viewSnapIndex: 0 }).project
+    project = createStackGuideLabel(project, { label: 'BOOK-1', gapIndex: 2, displayRole: 'cell', viewSnapIndex: 3 }).project
+    project = createRecognizedEvent(project, 'B', 3, 'cell', '7').project
+    const firstLane = (role: 'sound' | 'camera') => project.logicalSheet.timelineSections.find(section => section.role === role)!.lanes![0]!.laneId
+    project.timedRangeCues = [
+      { cueId: 's', role: 'sound', laneId: firstLane('sound'), frameStart: 2, frameEnd: 8, label: '声', text: 'おはよう' },
+      { cueId: 'c', role: 'camera', laneId: firstLane('camera'), frameStart: 6, frameEnd: 9, label: '寄り', text: 'ゆっくり' },
+    ]
+    const archive = await encodeProjectArchive(createProjectDocumentFromCutProject(project, { sheetTemplate: template }))
+    await page.goto('./')
+    await activateControl(page, page.getByLabel('画面切替', { exact: true }))
+    await page.getByRole('button', { name: 'プロジェクトを開く…', exact: true }).setInputFiles({
+      name: 'guides.xsr', mimeType: 'application/octet-stream', buffer: Buffer.from(archive),
+    })
+    const labelPositions = (p: Page) => p.locator('.stackGuideSvgLabelLayer [data-stack-guide-role]').evaluateAll(labels => labels.map(el => {
+      const box = el.querySelector('rect')!
+      return [el.textContent, el.getAttribute('data-stack-guide-role'), el.getAttribute('data-region-id'), box.getAttribute('x'), box.getAttribute('y')]
+    }))
+    await expect(page.locator('.stackGuideLabelDragHandle').first()).toBeAttached()
+    await page.evaluate(() => document.fonts.ready)
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+    await page.emulateMedia({ media: 'print' })
+    const before = await labelPositions(page)
+    expect(before.some(([label, role]) => label === 'BG' && role === 'action')).toBe(true)
+    expect(before.some(([label, role]) => label === 'BOOK-1' && role === 'cell')).toBe(true)
+    const rect = await page.locator('.sheetTemplateBranding > rect').evaluate(el => ({
+      x: Number(el.getAttribute('x')), y: Number(el.getAttribute('y')),
+      w: Number(el.getAttribute('width')), h: Number(el.getAttribute('height')),
+    }))
+    await page.emulateMedia({ media: 'screen' })
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    await activateControl(page, page.getByLabel('画面切替', { exact: true }))
+    await activateControl(page, page.getByRole('button', { name: '書き出し ›', exact: true }))
+    await activateControl(page, page.getByRole('button', { name: 'タイムシート画像をPNG形式で書き出す', exact: true }))
+    const pending = page.waitForEvent('download')
+    await activateControl(page, page.getByRole('dialog', { name: '画像書き出し' }).getByRole('button', { name: '保存', exact: true }))
+    const file = info.outputPath('guides.png')
+    await (await pending).saveAs(file)
+    const image = await readPng(readFileSync(file))
+    const link = assertQr(image, { x: rect.x * image.width, y: rect.y * image.height, width: rect.w * image.width, height: rect.h * image.height }, true)!
+    const url = new URL(link), packet = decodeSheetLink(url.hash.slice(3))
+    expect(packet.sheet.cues.map(cue => [cue.role, cue.text])).toEqual([['sound', 'おはよう'], ['camera', 'ゆっくり']])
+    const scanned = await page.context().newPage()
+    await scanned.goto('./' + url.hash)
+    await expect(scanned.getByText('全1ページを復元しました。', { exact: false })).toBeVisible()
+    await expect(scanned.locator('.stackGuideLabelDragHandle')).toHaveCount(before.length)
+    await scanned.evaluate(() => document.fonts.ready)
+    await scanned.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+    await scanned.emulateMedia({ media: 'print' })
+    expect(await labelPositions(scanned)).toEqual(before)
+    await scanned.close()
+  })
+}
 
 function headerScanArea(chrome: ReturnType<typeof buildTemplateChromeRenderModel>, paper: boolean) {
   const rect=chrome.branding!.qrRect

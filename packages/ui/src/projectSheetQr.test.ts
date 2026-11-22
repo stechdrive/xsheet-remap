@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createProjectFromTrackLabels, standardA3SheetTemplate as base, withSheetTemplatePaperTracks, type CutProject } from '@xsheet-remap/core'
+import { createProjectFromTrackLabels, createStackGuideLabel, standardA3SheetTemplate as base, withSheetTemplatePaperTracks, type CutProject } from '@xsheet-remap/core'
 import { openSheetLink } from '@xsheet-remap/adapters'
 import { withProjectSheetQr } from './projectSheetQr'
 import { createSheetRenderModelContext } from './sheetRenderModel'
@@ -71,13 +71,18 @@ describe('QR placement and recovery on standard sheets', () => {
   })
 
   it('retains mandatory text and camera/sound ahead of optional MEMO text when space runs out', () => {
-    const p = createProjectFromTrackLabels(names, { template })
+    const { project: p } = createStackGuideLabel(createProjectFromTrackLabels(names, { template }), { label: 'BOOK', gapIndex: 2, displayRole: 'cell' })
     p.timedRangeCues = [{ cueId: 'line', role: 'sound', laneId: 'line', frameStart: 1, frameEnd: 18, label: '声', text: 'おはよう' }]
     const text = Array.from({ length: 7000 }, (_, i) => String.fromCharCode(0x3400 + (i * 7331) % 20011)).join('')
     p.cut.custom = { '補足': text }
     p.sheetFormData.pages.page_1 = { 'memo.body': { kind: 'text', value: '登場時の声' } }
     const qr = model(p).qr(0), opened = openSheetLink(new URL(qr.url).hash)
     expect(opened.workspace!.project.timedRangeCues[0]?.text).toBe('おはよう')
+    expect(opened.workspace!.project.stackGuideLabels).toMatchObject([{ label: 'BOOK', insertAfterPaperTrack: 'B' }])
     expect(opened.message).toContain('補足文字')
+    const longDialogue = { ...p, timedRangeCues: p.timedRangeCues.map(cue => ({ ...cue, text })) }
+    const minimum = openSheetLink(new URL(model(longDialogue).qr(0).url).hash)
+    expect(minimum.message).toContain('SOUND・CAMERA')
+    expect(minimum.workspace!.project.stackGuideLabels).toMatchObject([{ label: 'BOOK', displayRole: 'cell', insertAfterPaperTrack: 'B' }])
   })
 })

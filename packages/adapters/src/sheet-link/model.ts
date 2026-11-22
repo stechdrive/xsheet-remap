@@ -4,6 +4,7 @@ import {
 } from '@xsheet-remap/core'
 import { type LinkPoint } from './timing'
 import { noteFields } from './textNotes'
+import { sheetStackGuide, type LinkStackGuide } from './stackGuides'
 
 export interface LinkColumn { index: number; points: LinkPoint[]; marks: [number, TimingEnclosure][] }
 export type LinkCue = Pick<TimedRangeCue, 'role' | 'frameStart' | 'frameEnd' | 'label' | 'text'> & {
@@ -15,7 +16,7 @@ export interface LinkSheet {
   title: string; episode: string; scene: string; cut: string
   fps: number; origin: number; duration: number; pre: number; post: number
   digital: boolean; names: string[]; vacant: number[]
-  columns: LinkColumn[]; cues: LinkCue[]; fields: TextField[]
+  guides: LinkStackGuide[]; columns: LinkColumn[]; cues: LinkCue[]; fields: TextField[]
 }
 export interface SheetLinkPage {
   sheet: LinkSheet; page: number; pages: number; from: number; to: number
@@ -45,6 +46,7 @@ function edition(parts: unknown[]): Uint8Array {
 export function collectLinkSheet(project: CutProject, template: SheetTemplate, scope = ''): LinkSheet {
   const sheet = project.logicalSheet
   const names = [...sheet.paperTracks].sort((a, b) => a.order - b.order).map(t => t.paperTrack)
+  const guides = project.stackGuideLabels.map(sheetStackGuide)
   const indices = new Map(names.map((name, i) => [name, i]))
   const keys = new Map(sheet.keys.map(k => [k.keyId, k]))
   const columns = new Map<number, LinkColumn>()
@@ -98,9 +100,9 @@ export function collectLinkSheet(project: CutProject, template: SheetTemplate, s
     group: new Uint8Array(8), title: project.cut.title ?? '', episode: project.cut.episode ?? '',
     scene: project.cut.scene ?? '', cut: project.cut.cut ?? '', fps: sheet.fps, origin: sheet.frameOrigin, duration: sheet.durationFrames,
     pre: sheet.workRange.showPreRoll ? sheet.workRange.preRollFrames : 0, post: sheet.workRange.showPostRoll ? sheet.workRange.postRollFrames : 0,
-    digital: template.layoutMode === 'infinite-digital', names, vacant: sheet.vacantPaperColumns ?? [], columns: ordered, cues, fields
+    digital: template.layoutMode === 'infinite-digital', names, vacant: sheet.vacantPaperColumns ?? [], guides, columns: ordered, cues, fields
   }
-  result.group = edition([project.projectId, scope, template.templateId, project.cut, result.fps, result.origin, result.duration, result.pre, result.post, names, result.vacant, ...ordered, ...cues, ...fields])
+  result.group = edition([project.projectId, scope, template.templateId, project.cut, result.fps, result.origin, result.duration, result.pre, result.post, names, result.vacant, ...guides, ...ordered, ...cues, ...fields])
   return result
 }
 

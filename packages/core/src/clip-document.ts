@@ -153,11 +153,12 @@ export function ensureClipDocument(project: CutProject): CutProject {
       }
       for (const guide of project.stackGuideLabels) for (const registration of guide.registrations ?? []) {
         if (registration.correctionLayerId !== process.layerId) continue
-        const id = `guide:${registration.registrationId}`
+        // Registration IDs are scoped to a guide; different guides commonly start at stack_reg_0001.
+        const id = `guide:${encodeURIComponent(guide.labelId)}:${encodeURIComponent(registration.registrationId)}`
         nodes.push(createClipNode(guide.label, 'folder', parentId, id))
         for (const assetId of registration.assetIds) {
           const asset = project.assets.find(item => item.assetId === assetId)
-          nodes.push({ ...createClipNode(asset?.displayName || guide.label, 'raster', id, `${id}:${assetId}`), assetId })
+          nodes.push({ ...createClipNode(asset?.displayName || guide.label, 'raster', id, `${id}:${encodeURIComponent(assetId)}`), assetId })
         }
       }
     }

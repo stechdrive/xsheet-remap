@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import type { Locator } from '@playwright/test'
 import { expect, test, type Page } from './fixtures'
 import { activateControl } from './input'
 import {
@@ -99,4 +100,55 @@ test('CAMERA intervals preserve mixed drawings, one-frame tails, mouse boundary 
   await expect(dialog.getByLabel('CAMERA区間1の尺', { exact: true })).toHaveValue('0+14')
   await expect(dialog.getByLabel('CAMERA区間7の尺', { exact: true })).toHaveValue('0+1')
   await activateControl(page, dialog.getByRole('button', { name: 'キャンセル', exact: true }))
+})
+
+test('CAMERA scrolls many divided intervals in a short window and saves the last interval', async ({ page }, info) => {
+  const created = createTimedRangeCue(createProjectFromTemplate(standardA3SheetTemplate), {
+    role: 'camera', laneId: 'camera_lane_1', frameStart: 1, frameEnd: 144, label: 'OL', camera: { shape: 'overlap' },
+  })
+  await open(page, await encodeProjectArchive(createProjectDocumentFromCutProject(created.project, { sheetTemplate: standardA3SheetTemplate })))
+  const dialog = await edit(page)
+  const input = info.project.name.endsWith('-touch') ? 'touch' : 'mouse'
+  const buttons = dialog.getByRole('group', { name: '区間一覧のスクロール' })
+  await expect(buttons).toHaveCount(0)
+  await page.setViewportSize({ width: input === 'touch' ? 390 : 800, height: 480 })
+  await activateControl(page, dialog.getByText('区間の分割・尺変更', { exact: true }), input)
+  await dialog.getByLabel('区間操作', { exact: true }).selectOption('count')
+  await dialog.getByLabel('区間操作の値', { exact: true }).fill('72')
+  await activateControl(page, dialog.getByRole('button', { name: '適用', exact: true }), input)
+  await expect(dialog.locator('.cameraIntervalRow')).toHaveCount(72)
+
+  await expect(buttons).toBeVisible()
+  const body = dialog.getByRole('region', { name: '撮影指示の編集内容' })
+  const up = buttons.getByRole('button', { name: '↑ 上へ' })
+  const down = buttons.getByRole('button', { name: '↓ 下へ' })
+  const save = dialog.getByRole('button', { name: '更新', exact: true })
+  const last = dialog.getByRole('radio', { name: '区間72を波線の区間指示', exact: true })
+  const sheet = page.locator('.sheetViewport').first()
+  const sheetTop = await sheet.evaluate(element => element.scrollTop)
+  await expect(save).toBeInViewport({ ratio: 1 })
+  const footerPosition = await save.boundingBox()
+  async function scrollToEdge(button: Locator, direction: number) {
+    for (let i = 0; i < 72; i++) {
+      const { top, max } = await body.evaluate(element => ({ top: element.scrollTop, max: element.scrollHeight - element.clientHeight }))
+      if (direction < 0 ? top <= 1 : top >= max - 1) break
+      await expect(button).toBeInViewport({ ratio: 1 })
+      await activateControl(page, button, input)
+      await expect.poll(() => body.evaluate(element => element.scrollTop)).not.toBe(top)
+    }
+    await expect(button).toBeDisabled()
+  }
+  await scrollToEdge(up, -1)
+  await expect(last).not.toBeInViewport()
+  await scrollToEdge(down, 1)
+  await expect(last).toBeInViewport({ ratio: 1 })
+  expect(await sheet.evaluate(element => element.scrollTop)).toBe(sheetTop)
+  expect(await save.boundingBox()).toEqual(footerPosition)
+  await activateControl(page, last, input)
+  await page.screenshot({ path: info.outputPath('camera-interval-scroll.png') })
+  await activateControl(page, save, input)
+  await expect(dialog).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(dialog.locator('.cameraIntervalRow')).toHaveCount(72)
+  await expect(dialog.getByRole('radio', { name: '区間72を波線の区間指示', exact: true })).toHaveAttribute('aria-checked', 'true')
 })

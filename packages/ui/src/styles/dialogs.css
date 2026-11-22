@@ -98,15 +98,35 @@
   font-weight: 800;
 }
 
+.cameraCueDialogBackdrop {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 16px;
+}
+
 .cameraCueDialog {
-  width: min(760px, calc(100vw - 32px));
+  width: min(760px, 100%);
+  min-height: 0;
+  max-height: 100%;
 }
 
 .cameraCueDialogBody {
-  gap: 10px;
+  min-height: 0;
+  overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
+
+.cameraCueDialogBody::-webkit-scrollbar { width: 14px; }
+.cameraCueDialogBody::-webkit-scrollbar-track { background: #e8ebe6; }
+.cameraCueDialogBody::-webkit-scrollbar-thumb {
+  border: 3px solid #e8ebe6;
+  border-radius: 8px;
+  background: #707e74;
+}
+
+.cameraCueDialogFields { gap: 10px; overflow: visible; }
+.cameraCueDialog .soundCueDialogFooter { flex-wrap: wrap; }
+.cameraDialogScrollControls { display: flex; gap: 4px; margin-right: auto; }
 
 .cameraIntervalEditor { display: grid; gap: 6px; }
 .cameraIntervalHeader, .cameraIntervalRow {

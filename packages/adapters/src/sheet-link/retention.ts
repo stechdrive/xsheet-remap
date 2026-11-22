@@ -7,7 +7,8 @@ const { dialogue, sound, camera, fields } = omittedPart
 
 // At each level keep supplementary text too if it fits. Keep both sets of directions
 // before trying either alone. A full SOUND lane can still fit when CAMERA is very large.
-export const qrOmissionOrder = [0, dialogue, sound, camera, camera | dialogue, sound | camera]
+export const fullCueMasks = [0, fields]
+export const reducedCueMasks = [dialogue, sound, camera, camera | dialogue, sound | camera]
   .flatMap(mask => [mask, mask | fields])
 
 export function limitLinkPage(page: SheetLinkPage, mask: number): SheetLinkPage {

@@ -108,8 +108,9 @@ export function withProjectSheetQr(chrome: TemplateChromeRenderModel, context: S
   }
   let occupied: Rect[] | undefined, hadCandidate = false
   for (const candidates of sheetQrCandidates(project, context.template, page, context.pages.length, scope)) {
-    hadCandidate = true
     for (const candidate of candidates) {
+      if (candidate.level === 'L') continue
+      hadCandidate = true
       if (top.w / candidate.modules < pitch * .75) continue
       // A3's original square is 74 px. A version 6 symbol needs 98 px to
       // keep two complete raster pixels per module, including its quiet zone.
@@ -124,6 +125,7 @@ export function withProjectSheetQr(chrome: TemplateChromeRenderModel, context: S
       return place(candidate, { x, y, w: side, h: side })
     }
     if (body && !scan) {
+      hadCandidate = true
       occupied ??= occupiedMemoRects(context, project, page, body)
       for (const candidate of candidates) {
         const area = freeCorner(body, candidate.modules, occupied, pitch)

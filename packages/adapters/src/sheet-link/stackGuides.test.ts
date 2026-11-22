@@ -8,7 +8,7 @@ import { collectLinkSheet, selectLinkPage } from './model'
 import { encodeSheetLink } from './packet'
 import { openSheetLink } from './restore'
 import { sheetQrCandidates } from './index'
-import { limitLinkPage, qrOmissionOrder } from './retention'
+import { limitLinkPage, omittedPart } from './retention'
 
 describe('printed BG/BOOK instructions', () => {
   it.each([standardA3SheetTemplate, digitalStandardSheetTemplate])('restores labels, anchors and stacking order on $name', async template => {
@@ -53,7 +53,8 @@ describe('printed BG/BOOK instructions', () => {
     const pages = createSheetPages(template, 288), cache = new Map<string, string>()
     const storage = { getItem: (k: string) => cache.get(k) ?? null, setItem: (k: string, v: string) => cache.set(k, v) }
     const scan = (i: number) => {
-      const packet = limitLinkPage(selectLinkPage(collectLinkSheet(project, template), pages[i]!, 2, false), qrOmissionOrder.at(-1)!)
+      const packet = limitLinkPage(selectLinkPage(collectLinkSheet(project, template), pages[i]!, 2, false),
+        omittedPart.sound | omittedPart.camera | omittedPart.fields)
       return openSheetLink('#s=' + encodeSheetLink(packet), storage)
     }
     for (const i of [1, 1, 0]) {

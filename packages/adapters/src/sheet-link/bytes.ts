@@ -1,7 +1,8 @@
 import { deflateSync, inflateSync } from 'fflate'
 
 export const SHEET_LINK_PREFIX = 'https://stechdrive.github.io/xsheet-remap/#s='
-export const MAX_LINK_BYTES = 2268
+// Largest packed record that fits the URL prefix and numeric fragment in a version 40-L QR.
+export const MAX_LINK_BYTES = 2886
 export const MAX_RECORD_BYTES = 256 * 1024
 export const MAX_LINK_EVENTS = 100_000
 export const MAX_FRAMES = 100_000
@@ -69,6 +70,7 @@ export class Reader {
 // Fixed-width decimal blocks preserve leading zero bytes and let a standard QR
 // reader use numeric mode for the URL fragment. All arithmetic is bounded to 96 bits.
 const widths = [0, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25, 27, 29]
+export const MAX_LINK_DIGITS = Math.floor(MAX_LINK_BYTES / 12) * 29 + widths[MAX_LINK_BYTES % 12]!
 export function digitsFromBytes(bytes: Uint8Array): string {
   let digits = ''
   for (let i = 0; i < bytes.length; i += 12) {
@@ -81,7 +83,7 @@ export function digitsFromBytes(bytes: Uint8Array): string {
 }
 
 export function bytesFromDigits(digits: string): Uint8Array {
-  if (!digits.length || digits.length > 5481 || /[^0-9]/u.test(digits)) invalid()
+  if (!digits.length || digits.length > MAX_LINK_DIGITS || /[^0-9]/u.test(digits)) invalid()
   const bytes: number[] = []
   for (let i = 0; i < digits.length; i += 29) {
     const block = digits.slice(i, i + 29)

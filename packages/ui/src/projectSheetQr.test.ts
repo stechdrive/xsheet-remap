@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createProjectFromTrackLabels, createStackGuideLabel, standardA3SheetTemplate as base, withSheetTemplatePaperTracks, type CutProject } from '@xsheet-remap/core'
+import { createProjectFromTrackLabels, createStackGuideLabel, digitalStandardSheetTemplate, standardA3SheetTemplate as base, withSheetTemplatePaperTracks, type CutProject } from '@xsheet-remap/core'
 import { openSheetLink } from '@xsheet-remap/adapters'
 import { APP_LINK_URL } from './appLinkQr'
 import { withProjectSheetQr } from './projectSheetQr'
@@ -7,9 +7,9 @@ import { createSheetRenderModelContext } from './sheetRenderModel'
 import { buildTemplateChromeRenderModel } from './templateEditorGeometry'
 
 const names = Array.from('ABCDEFGHI'), template = withSheetTemplatePaperTracks(base, names)
-function model(p: CutProject) {
-  const ctx = createSheetRenderModelContext(p, template)
-  const chrome = buildTemplateChromeRenderModel(template, ctx.paperTracks, ctx.displayDurationFrames, { timelineLanes: ctx.timelineLanes })
+function model(p: CutProject, sheet = template) {
+  const ctx = createSheetRenderModelContext(p, sheet)
+  const chrome = buildTemplateChromeRenderModel(sheet, ctx.paperTracks, ctx.displayDurationFrames, { timelineLanes: ctx.timelineLanes })
   return {
     base: chrome.branding!, memo: chrome.formFields.find(f => f.fieldId === 'memo.body')!.rect,
     qr: (i: number) => withProjectSheetQr(chrome, ctx, p, ctx.pages[i]!).branding!
@@ -33,6 +33,9 @@ function populated(from: number, to: number, randomText = false) {
   }
   return p
 }
+
+const cueText = (length: number, offset = 0) => Array.from({ length }, (_, i) =>
+  String.fromCharCode(0x3400 + (i + offset) * 7331 % 20011)).join('')
 
 describe('QR placement and recovery on standard sheets', () => {
   it('only moves the crowded page, clears penned corners and never covers a filled memo', () => {
@@ -78,6 +81,67 @@ describe('QR placement and recovery on standard sheets', () => {
     expect(qr.warning).not.toMatch(/SOUND|CAMERA|セリフ|MEMO/)
   })
 
+  it('joins a large L scan from the second page with an M scan from the first', () => {
+    const p = createProjectFromTrackLabels(names, { template })
+    p.logicalSheet.durationFrames = 288
+    p.timedRangeCues = [cueText(400), cueText(1050, 400)].map((text, i) => ({
+      cueId: String(i), role: 'sound', label: '声' + i, laneId: 'voice', text, frameStart: 2 + i * 144, frameEnd: 9 + i * 144,
+    }))
+    const page = model(p), first = page.qr(0), second = page.qr(1)
+    const large = new URL(second.url).hash
+    expect(large.slice(3).length).toBeGreaterThan(5481) // Beyond version 40-M with this URL prefix.
+    expect([first.warning, second.warning]).toEqual([undefined, undefined])
+    expect(second.qrRect.y).toBeGreaterThan(page.memo.y)
+    const cache = new Map<string, string>()
+    const storage = { getItem: (k: string) => cache.get(k) ?? null, setItem: (k: string, v: string) => cache.set(k, v) }
+    expect(openSheetLink(large, storage).message).toContain('全2ページ中1ページ')
+    const joined = openSheetLink(new URL(first.url).hash, storage)
+    expect(joined.message).toBe('全2ページを復元しました。')
+    for (const cue of p.timedRangeCues) {
+      expect(joined.workspace!.project.timedRangeCues.find(c => c.frameStart === cue.frameStart))
+        .toMatchObject({ label: cue.label, frameEnd: cue.frameEnd, text: cue.text })
+    }
+  })
+
+  it('keeps dialogue in a shallow digital MEMO and uses M again when its corners are occupied', () => {
+    const sheet = withSheetTemplatePaperTracks(digitalStandardSheetTemplate, names)
+    const p = createProjectFromTrackLabels(names, { template: sheet })
+    p.logicalSheet.durationFrames = 144
+    const text = cueText(820)
+    p.timedRangeCues = [{ cueId: 's', role: 'sound', label: 'ミカ', laneId: 'voice', text, frameStart: 2, frameEnd: 8 }]
+    const page = model(p, sheet), full = page.qr(0)
+    expect(new URL(full.url).hash.slice(3).length).toBeLessThan(5481)
+    expect(full.qrRect.y).toBeGreaterThan(page.memo.y)
+    expect(full.warning).toBeUndefined()
+    expect(openSheetLink(new URL(full.url).hash).workspace!.project.timedRangeCues[0]!.text).toBe(text)
+    p.memos = [{ kind: 'page', target: { kind: 'page', pageId: 'page_1' }, memoId: 'p', order: 0, texts: [],
+      strokes: [{ tool: 'pen', pageId: 'page_1', annotationId: 'p1', color: '#000', width: 2, points: [{ x: .5, y: page.memo.y }] }] }]
+    const compact = model({ ...p }, sheet).qr(0)
+    expect(compact.qrRect.y + compact.qrRect.h).toBeLessThan(page.memo.y)
+    expect(compact.warning).toContain('セリフ本文（1件）')
+    expect(openSheetLink(new URL(compact.url).hash).workspace!.project.timedRangeCues).toMatchObject([
+      { label: 'ミカ', frameStart: 2, frameEnd: 8, text: '' },
+    ])
+  })
+
+  it('uses L only to preserve dialogue after the full-text M options are exhausted', () => {
+    const p = createProjectFromTrackLabels(names, { template })
+    const text = cueText(1050)
+    const cue = { cueId: 's', role: 'sound' as const, laneId: 's', frameStart: 1, frameEnd: 5, label: '声', text: '明日ね' }
+    p.timedRangeCues = [cue]
+    p.cut.custom = { '補足': text }
+    const supplemental = model(p).qr(0)
+    expect(supplemental.warning).toContain('補足（1件）')
+    expect(openSheetLink(new URL(supplemental.url).hash).workspace!.project.timedRangeCues[0]!.text).toBe(cue.text)
+    const large = { ...p, timedRangeCues: [{ ...cue, text: cueText(1050, 1100) }] }
+    const low = model(large).qr(0)
+    expect(low.warning).toContain('補足（1件）')
+    expect(low.warning).not.toContain('セリフ')
+    expect(openSheetLink(new URL(low.url).hash).workspace!.project.timedRangeCues[0]!.text).toBe(large.timedRangeCues[0]!.text)
+    const cameraOnly = { ...p, cut: { ...p.cut, custom: {} }, timedRangeCues: [{ ...cue, role: 'camera' as const, text }] }
+    expect(model(cameraOnly).qr(0).warning).toContain('CAMERA指示（1件）')
+  })
+
   it('retains mandatory text and camera/sound ahead of optional MEMO text when space runs out', () => {
     const { project: p } = createStackGuideLabel(createProjectFromTrackLabels(names, { template }), { label: 'BOOK', gapIndex: 2, displayRole: 'cell' })
     p.timedRangeCues = [
@@ -86,7 +150,7 @@ describe('QR placement and recovery on standard sheets', () => {
       { cueId: 'cam', role: 'camera', laneId: 'cam', frameStart: 2, frameEnd: 12, label: '寄り', text: 'ゆっくり',
         camera: { shape: 'range', startLabel: '引き', endLabel: '止め' } },
     ]
-    const text = Array.from({ length: 7000 }, (_, i) => String.fromCharCode(0x3400 + (i * 7331) % 20011)).join('')
+    const text = cueText(7000)
     p.cut.custom = { '補足': text }
     p.sheetFormData.pages.page_1 = { 'memo.body': { kind: 'text', value: '登場時の声' } }
     const qr = model(p).qr(0), opened = openSheetLink(new URL(qr.url).hash)

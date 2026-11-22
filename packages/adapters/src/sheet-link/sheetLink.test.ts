@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import jsQR from 'jsqr'
+import qrcode from 'qrcode-generator'
 import { createProjectFromTemplate, createSheetPages, standardA3SheetTemplate as template, timingSpecialMarkerKeyId } from '@xsheet-remap/core'
-import { bytesFromDigits, digitsFromBytes, Reader, Writer } from './bytes'
+import { bytesFromDigits, digitsFromBytes, MAX_LINK_BYTES, MAX_LINK_DIGITS, Reader, Writer } from './bytes'
 import { sheetQrCandidates, sheetQrRuns, SHEET_LINK_PREFIX } from './index'
 import { collectLinkSheet, selectLinkPage } from './model'
 import { decodeSheetLink, encodeSheetLink } from './packet'
@@ -31,6 +32,22 @@ describe('printed sheet links', () => {
       reader.end()
     }
     expect(() => bytesFromDigits('999')).toThrow()
+  })
+
+  it('bounds printed and scanned records at the last byte that fits a version 40-L URL', () => {
+    const digits = (bytes: number) => digitsFromBytes(new Uint8Array(bytes).fill(255))
+    const make = (fragment: string) => {
+      const qr = qrcode(40, 'L')
+      qr.addData(SHEET_LINK_PREFIX, 'Byte')
+      qr.addData(fragment, 'Numeric')
+      qr.make()
+    }
+    const largest = digits(MAX_LINK_BYTES), overflow = digits(MAX_LINK_BYTES + 1)
+    expect(largest).toHaveLength(MAX_LINK_DIGITS)
+    expect(bytesFromDigits(largest)).toHaveLength(MAX_LINK_BYTES)
+    expect(() => make(largest)).not.toThrow()
+    expect(() => make(overflow)).toThrow()
+    expect(() => bytesFromDigits(overflow)).toThrow()
   })
 
   it('opens a populated cut from one independently decoded QR and focuses the scanned page', () => {
@@ -91,7 +108,7 @@ describe('printed sheet links', () => {
     const raw = bytesFromDigits(scan(0).slice(3))
     raw[4]! ^= 8
     expect(openSheetLink('#s=' + digitsFromBytes(raw)).workspace).toBeUndefined()
-    expect(() => decodeSheetLink('0'.repeat(5482))).toThrow()
+    expect(() => decodeSheetLink('0'.repeat(MAX_LINK_DIGITS + 1))).toThrow()
   })
 
   it('fills dialogue from overlapping scans in either order and keeps the richest cached copy', () => {

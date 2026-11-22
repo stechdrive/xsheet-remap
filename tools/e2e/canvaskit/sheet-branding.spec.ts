@@ -211,11 +211,14 @@ for (const template of [standardA3SheetTemplate, digitalStandardSheetTemplate]) 
   })
 }
 
-for (const kind of ['dialogue', 'url-only'] as const) {
-  test(`QR warning stays on screen and the exported code opens the browser (${kind})`, async ({ page }, info) => {
-    const template = digitalStandardSheetTemplate
+for (const kind of ['full-dialogue', 'dialogue', 'url-only'] as const) {
+  const full = kind === 'full-dialogue'
+  const title = full ? 'MEMO QR at level L opens the full dialogue from the exported PNG'
+    : `QR warning stays on screen and the exported code opens the browser (${kind})`
+  test(title, async ({ page }, info) => {
+    const template = full ? standardA3SheetTemplate : digitalStandardSheetTemplate
     const project = updateLogicalSheetSettings(createProjectFromTemplate(template), { durationFrames: 48 })
-    const longText = Array.from({ length: 1800 }, (_, i) => String.fromCharCode(0x3400 + i * 7331 % 20011)).join('')
+    const longText = Array.from({ length: full ? 1050 : 1800 }, (_, i) => String.fromCharCode(0x3400 + i * 7331 % 20011)).join('')
     project.cut.title = kind === 'url-only' ? longText : '収録テスト'
     const lane = (role: 'sound' | 'camera') => project.logicalSheet.timelineSections.find(s => s.role === role)!.lanes![0]!.laneId
     project.timedRangeCues = [
@@ -230,20 +233,24 @@ for (const kind of ['dialogue', 'url-only'] as const) {
     await activateControl(page, page.getByLabel('画面切替', { exact: true }))
     await page.getByRole('button', { name: 'プロジェクトを開く…', exact: true }).setInputFiles(file)
     const warning = page.getByRole('button', { name: 'QRの復元情報を確認' }), tip = page.locator('.sheetQrWarningDetails')
-    await expect(warning).toBeVisible()
-    await expect(tip).toHaveCount(0)
-    if (info.project.use.hasTouch) {
-      await activateControl(page, warning, 'touch')
-    } else {
-      await warning.hover()
-      await expect(tip).toBeVisible()
-      await page.mouse.move(0, 0)
+    await expect(page.locator('.sheetSvg').first()).toHaveAttribute('data-canvaskit-state', 'active')
+    if (full) await expect(warning).toHaveCount(0)
+    else {
+      await expect(warning).toBeVisible()
       await expect(tip).toHaveCount(0)
-      await warning.focus()
+      if (info.project.use.hasTouch) {
+        await activateControl(page, warning, 'touch')
+      } else {
+        await warning.hover()
+        await expect(tip).toBeVisible()
+        await page.mouse.move(0, 0)
+        await expect(tip).toHaveCount(0)
+        await warning.focus()
+      }
+      await expect(tip).toContainText(kind === 'url-only' ? 'このQRはブラウザ版を開きます' : 'セリフ本文（1件）')
+      if (kind === 'dialogue') await expect(tip).not.toContainText('CAMERA')
+      await page.screenshot({ path: info.outputPath('warning.png') })
     }
-    await expect(tip).toContainText(kind === 'url-only' ? 'このQRはブラウザ版を開きます' : 'セリフ本文（1件）')
-    if (kind === 'dialogue') await expect(tip).not.toContainText('CAMERA')
-    await page.screenshot({ path: info.outputPath('warning.png') })
     await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
     await page.emulateMedia({ media: 'print' })
     await expect(warning).toBeHidden()
@@ -251,7 +258,13 @@ for (const kind of ['dialogue', 'url-only'] as const) {
     const rect = await page.locator('.sheetTemplateBranding > rect').evaluate(el => ({
       x: Number(el.getAttribute('x')), y: Number(el.getAttribute('y')), w: Number(el.getAttribute('width')), h: Number(el.getAttribute('height')),
     }))
-    if (kind === 'url-only') expect(rect).toEqual(buildTemplateChromeRenderModel(template, template.defaults.paperTracks, 48).branding!.qrRect)
+    const chrome = buildTemplateChromeRenderModel(template, template.defaults.paperTracks, 48)
+    if (kind === 'url-only') expect(rect).toEqual(chrome.branding!.qrRect)
+    if (full) {
+      const memo = chrome.formFields.find(field => field.fieldId === 'memo.body')!.rect
+      expect(rect.y).toBeGreaterThan(memo.y)
+      expect(rect.y + rect.h).toBeLessThan(memo.y + memo.h)
+    }
     await expect(page.locator('.sheetTemplateBranding text')).toHaveText('xsheet-remap')
     await page.emulateMedia({ media: 'screen' })
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
@@ -268,12 +281,14 @@ for (const kind of ['dialogue', 'url-only'] as const) {
     writeFileSync(info.outputPath('decoded-url.txt'), link)
     const scanned = await page.context().newPage()
     await scanned.goto('./' + new URL(link).hash)
-    if (kind === 'dialogue') {
+    if (kind !== 'url-only') {
       const hash = new URL(link).hash
+      if (full) expect(hash.slice(3).length).toBeGreaterThan(5481)
       const { sheet } = decodeSheetLink(hash.slice(3))
-      expect(sheet.cues).toMatchObject([{ label: 'ミカ', text: '', frameStart: 3, frameEnd: 8 },
+      expect(sheet.cues).toMatchObject([{ label: 'ミカ', text: full ? longText : '', frameStart: 3, frameEnd: 8 },
         { label: '寄り', text: 'ゆっくり', camera: { points: [{ label: '引き' }, { label: '止め' }] } }])
-      await expect(scanned.getByText(/全1ページを復元しました。.*セリフ本文/)).toBeVisible()
+      await expect(scanned.getByText(full ? /全1ページを復元しました。$/ : /全1ページを復元しました。.*セリフ本文/)).toBeVisible()
+      if (full) await expect(scanned.getByRole('img', { name: /^ミカ / })).toHaveAttribute('data-paper-direct-model', 'active')
     } else await expect(scanned.getByLabel('画面切替', { exact: true })).toBeVisible()
     await scanned.close()
   })

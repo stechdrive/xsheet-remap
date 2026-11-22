@@ -2,7 +2,7 @@ import {
   createProjectFromTrackLabels, createSheetPages, digitalStandardSheetTemplate, standardA3SheetTemplate,
   timingSpecialMarkerKeyId, withSheetTemplatePaperTracks, type CutProject, type SheetTemplate,
 } from '@xsheet-remap/core'
-import { invalid, MAX_LINK_EVENTS } from './bytes'
+import { invalid, MAX_LINK_DIGITS, MAX_LINK_EVENTS } from './bytes'
 import type { LinkCue, SheetLinkPage } from './model'
 import { decodeSheetLink } from './packet'
 import { restoreTextNote } from './textNotes'
@@ -145,9 +145,9 @@ export function openSheetLink(hash: string, storage?: Pick<Storage, 'getItem' | 
       scan: for (let i = 1; i <= current.pages; i++) {
         try {
           const data = storage?.getItem(prefix + i)
-          if (!data || data.length > 24 * 5482) continue
+          if (!data || data.length > 24 * (MAX_LINK_DIGITS + 1)) continue
           for (const entry of data.split('.', 25)) {
-            if (entry === digits || entry.length > 5481) continue
+            if (entry === digits || entry.length > MAX_LINK_DIGITS) continue
             digitsRead += entry.length
             if (digitsRead > 2_000_000) {
               tooLarge = true

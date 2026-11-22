@@ -140,7 +140,8 @@ test('repeated Quick Look closes release every preview worker and generated imag
   }
 })
 
-test('illustration CLIP without animation tables imports its preserved layers and saved 3D image', async ({ page }) => {
+// WebKit can stall starting the illustration preview worker alongside the GPU/WASM suites.
+test('illustration CLIP without animation tables imports its preserved layers and saved 3D image', { tag: '@isolated' }, async ({ page }) => {
   const preview = await openSavedPreview(page, '3d', 'illustration')
   await expect(preview.locator('img')).toBeVisible()
   await expect(preview).toContainText('CLIP内のレイヤー画像')

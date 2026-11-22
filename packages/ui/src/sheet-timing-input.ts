@@ -12,6 +12,7 @@ import {
   upsertBinding,
   type CutProject,
   type SheetHit,
+  type TimingEnclosure,
 } from '@xsheet-remap/core'
 import { sheetRoleForHit } from './sheetInteraction'
 
@@ -23,6 +24,7 @@ export function setTimingValueAt(
   correctionLayerId: string,
   circleOnInput = false,
   fontSizeMode?: import('@xsheet-remap/core').TimelineEvent['fontSizeMode'],
+  enclosure?: TimingEnclosure,
 ): { project: CutProject; keyId: string | null } {
   if (!hit.paperTrack) return { project, keyId: null }
   const value = rawValue.trim()
@@ -51,7 +53,7 @@ export function setTimingValueAt(
   // Sheet entry selects a cell for this frame; renaming a shared key belongs to the cell editor.
   const created = createKey(projectWithLeadingBlank, hit.paperTrack, value, 'manual', value, sheetRole)
   const withEvent = setEvent(created.project, hit.paperTrack, hit.frame, created.key.keyId, sheetRole, {
-    fontSizePx, fontSizeMode, defaultEnclosure: circleOnInput ? 'circle' : undefined,
+    fontSizePx, fontSizeMode, enclosure, defaultEnclosure: circleOnInput ? 'circle' : undefined,
   })
   return { project: registerTimingKey(withEvent, created.key.keyId, correctionLayerId), keyId: created.key.keyId }
 }

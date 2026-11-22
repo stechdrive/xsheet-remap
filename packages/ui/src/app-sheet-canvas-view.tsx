@@ -92,7 +92,7 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
     handleViewportDragOver, handleViewportDragLeave, handleViewportDrop, handleViewportPointerDown,
     handlePointerDownCapture, handlePointerMoveCapture, handlePointerUpCapture, handlePointerCancelCapture, handleLostPointerCapture,
     contextProcessMove, contextProcessMoveOptions, canCopyContextRange,
-    canPasteContextOverwrite, canPasteContextInsert, canPasteContextRepeatRange, canPasteContextRepeatToEnd, canAddContextCircles, hasSheetContextMenuItems,
+    canPasteContextOverwrite, canPasteContextInsert, canPasteContextRepeatRange, canPasteContextRepeatToEnd, canEncloseEntries, canClearEnclosures, hasSheetContextMenuItems,
     overlayPaperTrackMenuTrack, hoverPreviewItems, hoverPreviewPosition, activeRange, soundContext, cameraContext, timelineMemoContext, viewportClassName,
   } = controller
   const processDifferences = useMemo(() => props.clipShowProcessDifferences ? processTimingDifferences(props.project) : [], [props.clipShowProcessDifferences, props.project])
@@ -692,10 +692,9 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
                 <button role="menuitem" onClick={() => runContextMenuAction(() => props.onSetTimingSpecialAtHit(contextMenu.hit as SheetHit, 'reverse'))}>{uiText.actions.setReverseSheet}</button>
               </SheetContextSubmenu>
               <SheetContextSubmenu label="囲み">
-                <button role="menuitem" disabled={!canAddContextCircles} onClick={() => runContextMenuAction(() => props.onAddTimingCirclesToEntries?.(contextMenu.hit as SheetHit))}>記入のあるコマに○を付加</button>
-                <button role="menuitem" onClick={() => runContextMenuAction(() => props.onSetTimingReferenceAtHit(contextMenu.hit as SheetHit, true))}>参考記号を付加（△）</button>
-                <button role="menuitem" onClick={() => runContextMenuAction(() => props.onSetTimingReferenceAtHit(contextMenu.hit as SheetHit, 'circle'))}>丸囲みを付加（○）</button>
-                <button role="menuitem" onClick={() => runContextMenuAction(() => props.onSetTimingReferenceAtHit(contextMenu.hit as SheetHit, false))}>囲み（○・△）を解除</button>
+                <button role="menuitem" disabled={!canEncloseEntries} onClick={() => runContextMenuAction(() => props.onSetTimingReferenceAtHit(contextMenu.hit as SheetHit, 'circle'))}>○で囲む</button>
+                <button role="menuitem" disabled={!canEncloseEntries} onClick={() => runContextMenuAction(() => props.onSetTimingReferenceAtHit(contextMenu.hit as SheetHit, 'triangle'))}>△で囲む</button>
+                <button role="menuitem" disabled={!canClearEnclosures} onClick={() => runContextMenuAction(() => props.onSetTimingReferenceAtHit(contextMenu.hit as SheetHit, false))}>囲みを解除</button>
                 <button role="menuitemcheckbox" aria-checked={Boolean(props.timingInputCircles?.[contextMenu.hit?.role === 'action' ? 'action' : 'cell'])}
                 onClick={() => runContextMenuAction(() => props.onToggleTimingInputCircle?.(contextMenu.hit as SheetHit))}>
                 {props.timingInputCircles?.[contextMenu.hit?.role === 'action' ? 'action' : 'cell'] ? '✓ ' : ''}記入時に○を付ける</button>

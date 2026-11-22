@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createDefaultProject, createKey, setEvent, setTimingReferenceAt, standardA3SheetTemplate, digitalStandardSheetTemplate, createProjectFromTemplate } from '@xsheet-remap/core'
+import { createDefaultProject, createKey, setEvent, restoreTimingReferenceAt, standardA3SheetTemplate, digitalStandardSheetTemplate, createProjectFromTemplate } from '@xsheet-remap/core'
 import { layoutTimingCellText } from './timingCellTextLayout'
 import { eventRectsForPages } from './sheet-layers-hit-geometry'
 import { createSheetRenderModelContext, inputTextRenderItemsForPage, referenceOnlyRenderItemsForPage } from './sheetRenderModel'
@@ -68,7 +68,7 @@ describe('timing reference enclosures', () => {
     it(`matches screen/export, refreshes cached marks, and renders blanks within the visible range (${template.templateId})`, () => {
       const created = createKey(template === standardA3SheetTemplate ? createDefaultProject() : createProjectFromTemplate(template), 'A', '123', 'manual', undefined, 'cell')
       const plain = setEvent(created.project, 'A', 1, created.key.keyId, 'cell')
-      const project = setTimingReferenceAt(setTimingReferenceAt(plain, 'A', 1, 'cell', true), 'A', 3, 'cell', true)
+      const project = restoreTimingReferenceAt(restoreTimingReferenceAt(plain, 'A', 1, 'cell', true), 'A', 3, 'cell', true)
       const context = createSheetRenderModelContext(project, template), page = context.pages[0], cache = new WeakMap()
       const first = eventRectsForPages(plain, template, context.pages, { cache }).get(page.pageId)![0]
       const screen = eventRectsForPages(project, template, context.pages, { cache }).get(page.pageId)![0]
@@ -77,7 +77,7 @@ describe('timing reference enclosures', () => {
       expect(screen.textLayout.fontSizePx).toBe(first.textLayout.fontSizePx)
       expect(screen.textLayout.clipRect).toEqual(first.textLayout.clipRect)
       expect(screen.textLayout).toEqual(inputTextRenderItemsForPage(context, page)[0].textLayout)
-      const circled = setTimingReferenceAt(project, 'A', 1, 'cell', 'circle')
+      const circled = restoreTimingReferenceAt(project, 'A', 1, 'cell', 'circle')
       const circle = eventRectsForPages(circled, template, context.pages, { cache }).get(page.pageId)![0]
       expect(circle.textLayout.reference?.ellipse).toBeDefined()
       expect(circle.textLayout.fontSizePx).toBe(first.textLayout.fontSizePx)

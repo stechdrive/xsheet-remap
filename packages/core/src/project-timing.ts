@@ -2,7 +2,7 @@ import type { CellBinding, CutProject, PaperTrackName, SheetTimingRole, Timeline
 import { nextId, withoutUndefined } from './core-utils'
 import { keyInActiveProcess, selectTimingProcess } from './process-timing'
 import { inheritTimingEnclosure, inheritTimingEnclosuresForKeys } from './linked-timing-enclosures'
-import { setTimingReferenceAt } from './timing-reference'
+import { clearTimingReferenceAt } from './timing-reference'
 import { registerTimingChange, replaceTimingEvent, timingKeyIndex } from './timing-index'
 import { DEFAULT_EXPORT_TIMING_ROLE, DEFAULT_SHEET_TIMING_ROLE } from './project-constants'
 import { assetFileBaseName, defaultCspCellName, ensurePaperTrack, isSpecialTimingKeyId, nextDisplayLabel, normalizeTimingKeyDisplayLabel, sameEventTarget, sequenceCspCellName, sheetTimingRoleForKey, timingEventValueKindForKeyId, timingSpecialMarkerKeyId, uniqueCspCellNameForSlot } from './project-shared'
@@ -62,7 +62,7 @@ export function setEvent(
   frame: number,
   keyId: string,
   sheetRole: SheetTimingRole = DEFAULT_SHEET_TIMING_ROLE,
-  options: { fontSizePx?: number; fontSizeMode?: TimelineEvent['fontSizeMode']; source?: TimelineEvent['source']; defaultEnclosure?: TimingEnclosure } = {},
+  options: { fontSizePx?: number; fontSizeMode?: TimelineEvent['fontSizeMode']; source?: TimelineEvent['source']; defaultEnclosure?: TimingEnclosure; enclosure?: TimingEnclosure } = {},
 ): CutProject {
   ensurePaperTrack(project, paperTrack)
   if (!isSpecialTimingKeyId(keyId)) {
@@ -88,7 +88,7 @@ export function setEvent(
     role: sheetRole, paperTrack, frameStart: frame, frameEnd: frame,
     eventIds: [...project.logicalSheet.events.filter(item => sameEventTarget(item, paperTrack, frame, sheetRole)).map(item => item.eventId), event.eventId],
   }, event)
-  return inheritTimingEnclosure(project, { ...project, logicalSheet: { ...project.logicalSheet, events } }, event, options.defaultEnclosure)
+  return inheritTimingEnclosure(project, { ...project, logicalSheet: { ...project.logicalSheet, events } }, event, options)
 }
 
 export function setTimingSpecialEvent(
@@ -110,7 +110,7 @@ export function clearEvent(
 ): CutProject {
   const events = project.logicalSheet.events.filter(item => !sameEventTarget(item, paperTrack, frame, sheetRole))
   const marked = project.logicalSheet.referenceMarks?.some(mark => mark.frame === frame && mark.paperTrack === paperTrack && mark.sheetRole === sheetRole)
-  const cleared = marked ? setTimingReferenceAt(project, paperTrack, frame, sheetRole, false) : project
+  const cleared = marked ? clearTimingReferenceAt(project, paperTrack, frame, sheetRole) : project
   if (events.length === project.logicalSheet.events.length) return cleared
   registerTimingChange(project.logicalSheet.events, events, {
     role: sheetRole, paperTrack, frameStart: frame, frameEnd: frame,

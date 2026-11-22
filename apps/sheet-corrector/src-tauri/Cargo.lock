@@ -4403,7 +4403,7 @@ dependencies = [
 
 [[package]]
 name = "xsheet-corrector"
-version = "0.1.880"
+version = "0.1.881"
 dependencies = [
  "base64 0.23.1",
  "image",

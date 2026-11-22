@@ -2,6 +2,7 @@ import { projectTimingHitForFrame } from './sheet-layers-hit-geometry'
 import {
   type CutProject,
   type SheetTemplate,
+  type TimingEnclosure,
 } from '@xsheet-remap/core'
 import type { TimingEditSession } from './appTypes'
 import { setTimingValueAt } from './sheet-timing-input'
@@ -11,6 +12,7 @@ export function applyTimingEditSession(
   sourceProject: CutProject,
   template: SheetTemplate,
   session: TimingEditSession,
+  enclosure?: TimingEnclosure,
 ): CutProject {
   const value = session.value.trim()
   if (session.target.kind === 'cell') {
@@ -22,6 +24,7 @@ export function applyTimingEditSession(
       session.correctionLayerId,
       session.circleOnInput,
       session.fontSizeMode,
+      enclosure,
     ).project
   }
 
@@ -39,6 +42,7 @@ export function applyTimingEditSession(
         session.correctionLayerId,
         session.circleOnInput,
         session.fontSizeMode,
+        enclosure,
       ).project
     }
   }

@@ -1,6 +1,6 @@
 [package]
 name = "xsheet-corrector"
-version = "0.1.880"
+version = "0.1.881"
 description = "Batch sheet image correction utility"
 authors = ["xsheet-remap contributors"]
 license = "MIT"

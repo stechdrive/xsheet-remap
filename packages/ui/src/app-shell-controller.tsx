@@ -10,7 +10,7 @@ import { applySheetLabelNormalizationPlan, updateSheetKeyDisplayLabel, type Shee
 import type { CutGroupProjectDocument } from '@xsheet-remap/core'
 import { nextProjectTimingHit } from './sheetTimingNavigation'
 import { projectTimingHitForFrame } from './sheet-layers-hit-geometry'
-import { addTimingCirclesToEntries, setLinkedTimingReferenceRange, buildActionCellTransferPlan, applyActionCellTransferPlan, type ActionCellTransferPlan, type TimingEnclosure } from '@xsheet-remap/core'
+import { setLinkedTimingReferenceRange, buildActionCellTransferPlan, applyActionCellTransferPlan, type ActionCellTransferPlan, type TimingEnclosure } from '@xsheet-remap/core'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { RemapWorkMode } from './RemapWorkspaceBar'
 import type { PendingClipImageDrop } from './ClipImageDropDialog'
@@ -35,7 +35,7 @@ import { clampTextFontSizePx, defaultTimingTextFontSizePx, resolveTimingTextFont
 import { useSheetTextSizing, type NextCueTextSizes } from './useSheetTextSizing'
 import { resolveAnnotationTextFontSizePx } from './annotationTextLayout';
 import { calibrationPointsForSettings, getSheetPageImage } from './sheetImages';
-import { clampNumber, isTimingValueCharacter, modeShortcut, navigatePointEventSelection, rangeSelectionFromHits, sheetRoleForHit, sheetRoleLabel } from './sheetInteraction';
+import { clampNumber, isTimingValueCharacter, timingCommitEnclosure, modeShortcut, navigatePointEventSelection, rangeSelectionFromHits, sheetRoleForHit, sheetRoleLabel } from './sheetInteraction';
 import { canPasteTimingClipboardMode, buildTimingClipboard, clearTimingRange, isPointEventRangeForUi, moveTimingEventsInRange, pasteResultRange, pasteTimingClipboardToProject, rangeContainsHit, rangePaperTracks, rippleDeleteTimingRange, timingPasteTarget, timingRangeSelectionForMoveResult, timingSelectionRange } from './timingEditing';
 import { detectSheetCalibrationPoints } from './sheetAutoCalibration';
 import { calibrationPointsSignature } from './sheetCalibrationUtils';
@@ -116,7 +116,6 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     const preview = applyActionCellTransferPlan(source, actionCellTransferPlan)
     return { ...preview, logicalSheet: { ...preview.logicalSheet,
       events: preview.logicalSheet.events.slice(source.logicalSheet.events.length),
-      referenceMarks: preview.logicalSheet.referenceMarks?.slice(source.logicalSheet.referenceMarks?.length ?? 0),
     } }
   }, [actionCellTransferPlan])
   if (pendingClipImageDrop && (pendingClipImageDrop.source !== project || workMode !== 'clip')) setPendingClipImageDrop(null)
@@ -778,11 +777,11 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     return next.project
   }
 
-  function commitTimingDraft(advance: boolean): CutProject {
+  function commitTimingDraft(advance: boolean, enclosure?: TimingEnclosure): CutProject {
     const session = timingEditSessionRef.current
     const sourceProject = projectRef.current
     if (!session) return sourceProject
-    const nextProject = applyTimingEditSession(sourceProject, template, session)
+    const nextProject = applyTimingEditSession(sourceProject, template, session, enclosure)
     if (nextProject !== sourceProject && !commitProject(nextProject)) return sourceProject
     setTimingEditSession(null)
     if (session.target.kind === 'range') {
@@ -886,11 +885,6 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
       ? { ...rangeSelection, paperTracks: rangePaperTracks(rangeSelection) }
       : { role: hit.role, paperTracks: [hit.paperTrack], frameStart: hit.frame, frameEnd: hit.frame }
     commitProject(setLinkedTimingReferenceRange(sourceProject, range, enabled))
-  }
-  function handleAddTimingCirclesToEntries(hit: SheetHit) {
-    if (activeSheetRevision.protected) return
-    const range = timingSelectionRange(hit, rangeContainsHit(rangeSelection, hit) ? rangeSelection : null)
-    if (range) commitProject(addTimingCirclesToEntries(commitTimingDraft(false), range))
   }
   function handleToggleTimingInputCircle(hit: SheetHit) {
     if (hit.role !== 'action' && hit.role !== 'cell') return
@@ -2353,6 +2347,14 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
         return
       }
       if (handleTimedRangeKeyDown(event)) return
+      if (selection.hit?.paperTrack && (selection.hit.role === 'action' || selection.hit.role === 'cell')) {
+        const enclosure = timingCommitEnclosure(event)
+        if (enclosure && (timingEditSessionRef.current || event.repeat)) {
+          event.preventDefault()
+          if (!event.repeat && !activeSheetRevision.protected && timingEditSessionRef.current?.value.trim()) commitTimingDraft(true, enclosure)
+          return
+        }
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && timingSelectionRange(selection.hit, rangeSelection)) {
         event.preventDefault()
         copySelectedTimingRange('copy')
@@ -2500,7 +2502,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     setStatusHint, switchPanel, activeStatusHint, statusSelectionText, statusHintText, commitProject, runProjectCommand, handleClipCorrespondence, handleApplyPaperTranscription,
     recordDropDiagnostic, setActivePageIndex, updateTiming, updateTimingExportRole, updateTimingExportOptions, updateXdtsImportDialog, handleRangeSelect,
     handleCellClick, handleCellSelect, handleSetNullAtHit, handleSetTimingSpecialAtHit, handleSetTimingReferenceAtHit, handleDeleteEventAtHit, handleTimingCharacterInput, handleTimingInputBackspace, handleTimingInputCommit, handleTimingInputMove, handleKeySelect, handleStackGuideSelect,
-    timingInputCircles, handleToggleTimingInputCircle, handleAddTimingCirclesToEntries, actionCellTransferPlan, actionCellTransferGhost, setActionCellTransferPlan, handleOpenActionCellTransfer, handleApplyActionCellTransfer,
+    timingInputCircles, handleToggleTimingInputCircle, actionCellTransferPlan, actionCellTransferGhost, setActionCellTransferPlan, handleOpenActionCellTransfer, handleApplyActionCellTransfer,
     handleSoundCueSelect, handleAudioPlayheadChange, handleDialogueAudioSelectionChange, handleDialogueAudioFocus, openSoundCueEditor, openSoundCueEditorForRange, submitSoundCueDialog, handleTransformSoundCue, openSoundCueEditorForAudioCandidate, handleAutoCreateDialogueRegions,
     handleCameraCueSelect, openCameraCueEditor, openCameraCueEditorForRange, submitCameraCueDialog, handleTransformCameraCue,
     handleActiveCorrectionLayerChange, handleClearSelection, startCalibrationWithLoupe, closeCalibrationLoupe, handleDeleteEvent, handleDeleteCspCard,

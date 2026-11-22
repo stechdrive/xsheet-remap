@@ -14,6 +14,10 @@ for (const template of [digitalStandardSheetTemplate, standardA3SheetTemplate]) 
     project = setEvent(created.project, track, 1, created.key.keyId, 'cell')
   }
   project = setTimingSpecialEvent(project, 'D', 1, 'inbetween', 'cell')
+  project.logicalSheet.referenceMarks = [
+    { sheetRole: 'cell', paperTrack: 'A', frame: 3 },
+    { sheetRole: 'cell', paperTrack: 'D', frame: 2, shape: 'circle' },
+  ]
   const context = createSheetRenderModelContext(project, template)
   const circleRect = inputTextRenderItemsForPage(context, context.pages[0]).find(item => item.paperTrack === 'D')!.rect
   const enclosureRect = { ...circleRect, y: circleRect.y + circleRect.h }
@@ -50,7 +54,7 @@ for (const template of [digitalStandardSheetTemplate, standardA3SheetTemplate]) 
     if (track === 'C') ordinaryC = ordinarySize
     await contextMenu(track)
     await activateControl(page, page.getByRole('menuitem', { name: '囲み', exact: true }))
-    await activateControl(page, page.getByRole('menuitem', { name: '参考記号を付加（△）', exact: true }))
+    await activateControl(page, page.getByRole('menuitem', { name: '△で囲む', exact: true }))
     await expect(event(track).locator('polygon.eventReferenceSymbol')).toHaveCount(1)
     expect(Number(await text.getAttribute('font-size'))).toBe(ordinarySize)
     expect(await glyphBounds()).toEqual(ordinaryBounds)
@@ -59,43 +63,39 @@ for (const template of [digitalStandardSheetTemplate, standardA3SheetTemplate]) 
   }
   await contextMenu('C')
   await activateControl(page, page.getByRole('menuitem', { name: '囲み', exact: true }))
-  await activateControl(page, page.getByRole('menuitem', { name: '囲み（○・△）を解除', exact: true }))
+  await activateControl(page, page.getByRole('menuitem', { name: '囲みを解除', exact: true }))
   await expect(event('C').locator('polygon.eventReferenceSymbol')).toHaveCount(0)
   await expect(event('C').locator('.eventText')).toHaveText('123')
   await activateControl(page, page.getByRole('button', { name: '元に戻す', exact: true }))
   await expect(event('C').locator('polygon.eventReferenceSymbol')).toHaveCount(1)
   await contextMenu('C')
   await activateControl(page, page.getByRole('menuitem', { name: '囲み', exact: true }))
-  await activateControl(page, page.getByRole('menuitem', { name: '丸囲みを付加（○）', exact: true }))
+  await activateControl(page, page.getByRole('menuitem', { name: '○で囲む', exact: true }))
   await expect(event('C').locator('ellipse.eventReferenceSymbol')).toHaveCount(1)
   expect(Number(await event('C').locator('.eventText').getAttribute('font-size'))).toBe(ordinaryC)
   await contextMenu('B')
   await activateControl(page, page.getByRole('menuitem', { name: '囲み', exact: true }))
-  await activateControl(page, page.getByRole('menuitem', { name: '丸囲みを付加（○）', exact: true }))
+  await activateControl(page, page.getByRole('menuitem', { name: '○で囲む', exact: true }))
   for (const track of ['B', 'C']) {
     const oval = event(track).locator('ellipse.eventReferenceSymbol')
     expect(Number(await oval.getAttribute('rx'))).toBeGreaterThan(Number(await oval.getAttribute('ry')) * 1.2)
   }
   await ready()
-  // Empty frame beneath A: uses the grid's ordinary pointer target.
-  // SVG's transparent default stroke expands Playwright's boundingBox by a
-  // normalized page unit. getBoundingClientRect measures the actual cell edges.
+  // The imported legacy annotations retain their paper pixels, and can be cleared.
   const aBox = await event('A').locator('.eventRect').evaluate(element => element.getBoundingClientRect().toJSON())
-  await page.mouse.click(aBox!.x + aBox!.width / 2, aBox!.y + aBox!.height * 2.5, { button: 'right' })
+  await page.mouse.click(aBox.x + aBox.width / 2, aBox.y + aBox.height * 2.5, { button: 'right' })
   await activateControl(page, page.getByRole('menuitem', { name: '囲み', exact: true }))
-  await activateControl(page, page.getByRole('menuitem', { name: '参考記号を付加（△）', exact: true }))
+  await expect(page.getByRole('menuitem', { name: '△で囲む', exact: true })).toBeDisabled()
+  await expect(page.getByRole('menuitem', { name: '○で囲む', exact: true })).toBeDisabled()
+  await activateControl(page, page.getByRole('menuitem', { name: '囲みを解除', exact: true }))
   await expect(page.locator('.timingReferenceGraphics')).toHaveAttribute('data-paper-primitive-count', '1')
-  const bBox = await event('D').locator('.eventRect').evaluate(element => element.getBoundingClientRect().toJSON())
-  await page.mouse.click(bBox.x + bBox.width / 2, bBox.y + bBox.height * 1.5, { button: 'right' })
-  await activateControl(page, page.getByRole('menuitem', { name: '囲み', exact: true }))
-  await activateControl(page, page.getByRole('menuitem', { name: '丸囲みを付加（○）', exact: true }))
+  await activateControl(page, page.getByRole('button', { name: '元に戻す', exact: true }))
   await expect(page.locator('.timingReferenceGraphics')).toHaveAttribute('data-paper-primitive-count', '2')
-  await page.keyboard.press('Escape')
   await page.mouse.move(5, 5)
   await ready()
   const direct = await page.screenshot({ path: info.outputPath('reference-direct.png') })
-  const symbolArea = await event('D').locator('.eventRect').evaluate(element => element.getBoundingClientRect().toJSON())
-  const symbolClip = { x: aBox.x - 2, y: aBox.y - 2, width: symbolArea.right - aBox.x + 4, height: aBox.height * 3 + 4 }
+  const inbetweenBox = await event('D').locator('.eventRect').evaluate(element => element.getBoundingClientRect().toJSON())
+  const symbolClip = { x: aBox.x - 2, y: aBox.y - 2, width: inbetweenBox.right - aBox.x + 4, height: aBox.height * 3 + 4 }
   const directSymbols = await page.screenshot({ clip: symbolClip })
   await svg.evaluate(svg => { svg.dataset.paperModelMode = 'svg' })
   await ready()
@@ -120,13 +120,13 @@ for (const template of [digitalStandardSheetTemplate, standardA3SheetTemplate]) 
   await svg.evaluate(svg => { delete svg.dataset.paperModelMode })
   await ready()
   // Actual GPU pixels, with geometry from the on-screen cell only for the crop.
-  const crop = await event('D').locator('.eventRect').evaluate(element => element.getBoundingClientRect().toJSON())
-  const screenInk = await measureInk(direct.toString('base64'), { x: crop!.x, y: crop!.y, w: crop!.width, h: crop!.height }, await page.evaluate(() => devicePixelRatio))
+  const { x, y, width, height } = inbetweenBox
+  const screenInk = await measureInk(direct.toString('base64'), { x, y, w: width, h: height }, await page.evaluate(() => devicePixelRatio))
   expect(Math.abs(screenInk.width - screenInk.height)).toBeLessThanOrEqual(2)
   expect(screenInk.width).toBeGreaterThan(2)
-  const screenEnclosure = await measureInk(direct.toString('base64'), { x: bBox.x, y: bBox.y + bBox.height, w: bBox.width, h: bBox.height }, await page.evaluate(() => devicePixelRatio), .02)
+  const screenEnclosure = await measureInk(direct.toString('base64'), { x, y: y + height, w: width, h: height }, await page.evaluate(() => devicePixelRatio), .02)
   expect(Math.abs(screenEnclosure.width - screenEnclosure.height)).toBeLessThanOrEqual(2)
-  expect(screenEnclosure.width).toBeGreaterThan(Math.min(bBox.width, bBox.height) * .7 * await page.evaluate(() => devicePixelRatio))
+  expect(screenEnclosure.width).toBeGreaterThan(Math.min(width, height) * .7 * await page.evaluate(() => devicePixelRatio))
 
   for (const track of ['A', 'B', 'C']) {
     const box = await event(track).locator('.eventRect').evaluate(element => element.getBoundingClientRect().toJSON())

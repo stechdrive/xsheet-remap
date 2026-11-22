@@ -223,6 +223,14 @@ export function modeShortcut(key: string): EditMode | null {
   return shortcuts[key.toLowerCase()] ?? null
 }
 
+export function timingCommitEnclosure(event: KeyboardEvent) {
+  if (event.altKey || event.metaKey) return
+  if (event.key === 'Enter' && event.shiftKey !== event.ctrlKey) return event.shiftKey ? 'circle' : 'triangle'
+  if (event.shiftKey || event.ctrlKey) return
+  if (event.code === 'NumpadAdd') return 'circle'
+  if (event.code === 'NumpadMultiply') return 'triangle'
+}
+
 export function isTimingValueCharacter(key: string): boolean {
   return key.length === 1 && !/\s/.test(key)
 }

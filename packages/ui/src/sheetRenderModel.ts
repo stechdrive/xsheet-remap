@@ -2,6 +2,7 @@ import {
   paperTrackDisplayRole, timingEventIndex, timingGroupKey, timingFrameLowerBound, timingEventsInRange, timingKeyIndex,
   timingReferenceAddress,
   timingReferenceMap,
+  timingEnclosureLabel,
   cellRectForHit,
   createSheetPages,
   formatSheetTemplateCutNumber,
@@ -265,7 +266,8 @@ export function inputTextRenderItemsForPage(context: SheetRenderModelContext, pa
     const sheetRole = sheetTimingRoleForEvent(event)
     const rect = eventRectForTrackFrame(context, sheetRole, event.paperTrack, event.frame, page)
     if (!rect) return []
-    return [timingInputItem(context, event, event.frame, rect, key?.displayLabel ?? '', references.get(timingReferenceAddress(event)))]
+    const enclosure = timingEnclosureLabel(key) ? references.get(timingReferenceAddress(event)) : undefined
+    return [timingInputItem(context, event, event.frame, rect, key?.displayLabel ?? '', enclosure)]
   })
 }
 

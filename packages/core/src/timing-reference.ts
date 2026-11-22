@@ -1,5 +1,4 @@
 import type { CutProject, PaperTrack, SheetTimingRole, TimingReferenceMark, TimingEnclosure } from './types'
-import { sheetTimingRoleForEvent, timingEventValueKind } from './project-shared'
 import { DEFAULT_SHEET_TIMING_ROLE } from './project-constants'
 
 export type TimingReferenceRange = { role: SheetTimingRole; paperTracks: readonly string[]; frameStart: number; frameEnd: number }
@@ -26,37 +25,26 @@ export function normalizeTimingReferenceMarks(value: unknown, tracks: readonly P
   return [...marks.values()]
 }
 
-export function setTimingReferenceRange(
-  project: CutProject,
-  range: TimingReferenceRange,
-  enabled: boolean | TimingEnclosure,
-): CutProject {
+export function clearTimingReferenceRange(project: CutProject, range: TimingReferenceRange): CutProject {
   const before = project.logicalSheet.referenceMarks ?? []
-  const tracks = new Set(range.paperTracks.filter(name => project.logicalSheet.paperTracks.some(track => track.paperTrack === name)))
-  const start = Math.round(range.frameStart), end = Math.round(range.frameEnd)
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || tracks.size === 0) return project
-  const inRange = (mark: TimingReferenceMark) => mark.sheetRole === range.role && tracks.has(mark.paperTrack) && mark.frame >= start && mark.frame <= end
-  let referenceMarks: TimingReferenceMark[]
-  if (!enabled) {
-    referenceMarks = before.filter(mark => !inRange(mark))
-  } else {
-    const occupied = new Map(before.map(mark => [timingReferenceAddress(mark), mark]))
-    const special = new Set(project.logicalSheet.events.filter(event => timingEventValueKind(event) !== 'cell')
-      .map(event => timingReferenceAddress({ ...event, sheetRole: sheetTimingRoleForEvent(event) })))
-    const shape = enabled === 'circle' ? 'circle' : 'triangle'
-    for (const paperTrack of tracks) for (let frame = start; frame <= end; frame++) {
-      const mark: TimingReferenceMark = { paperTrack, sheetRole: range.role, frame, ...(shape === 'circle' ? { shape } : {}) }
-      const key = timingReferenceAddress(mark)
-      if (!special.has(key) && (!occupied.has(key) || (occupied.get(key)?.shape ?? 'triangle') !== shape)) occupied.set(key, mark)
-    }
-    referenceMarks = [...occupied.values()]
-  }
-  if (referenceMarks.length === before.length && referenceMarks.every((mark, index) => mark === before[index])) return project
-  return { ...project, logicalSheet: { ...project.logicalSheet, referenceMarks } }
+  const tracks = new Set(range.paperTracks)
+  const after = before.filter(mark => mark.sheetRole !== range.role || !tracks.has(mark.paperTrack)
+    || !(mark.frame >= range.frameStart && mark.frame <= range.frameEnd))
+  return after.length === before.length ? project : { ...project, logicalSheet: { ...project.logicalSheet, referenceMarks: after } }
 }
 
-export function setTimingReferenceAt(project: CutProject, paperTrack: string, frame: number, role: SheetTimingRole, enabled: boolean | TimingEnclosure): CutProject {
-  return setTimingReferenceRange(project, { role, paperTracks: [paperTrack], frameStart: frame, frameEnd: frame }, enabled)
+export function clearTimingReferenceAt(project: CutProject, paperTrack: string, frame: number, role: SheetTimingRole): CutProject {
+  return clearTimingReferenceRange(project, { role, paperTracks: [paperTrack], frameStart: frame, frameEnd: frame })
+}
+
+/** Restore a single stored occurrence when relocating an existing legacy annotation. */
+export function restoreTimingReferenceAt(project: CutProject, paperTrack: string, frame: number, sheetRole: SheetTimingRole, shape: TimingEnclosure | true): CutProject {
+  const mark: TimingReferenceMark = { paperTrack, sheetRole, frame, ...(shape === 'circle' ? { shape } : {}) }
+  const before = project.logicalSheet.referenceMarks ?? []
+  const index = before.findIndex(item => item.paperTrack === paperTrack && item.sheetRole === sheetRole && item.frame === frame)
+  if (index >= 0 && before[index]!.shape === mark.shape) return project
+  const referenceMarks = index < 0 ? [...before, mark] : before.map((item, i) => i === index ? mark : item)
+  return { ...project, logicalSheet: { ...project.logicalSheet, referenceMarks } }
 }
 
 export function mapTimingReferenceFrames(

@@ -3,9 +3,11 @@ import {
   applyCutTimelineFrameEdit,
   clearEvent,
   mapTimingReferenceFrames,
-  setTimingReferenceRange,
+  restoreTimingReferenceAt,
+  clearTimingReferenceRange,
   timingReferenceAddress,
   timingReferenceMap,
+  timingEnclosureLabel,
   logicalSheetDisplayFrameEnd,
   logicalSheetDisplayFrameStart,
   logicalSheetOfficialFrameEnd,
@@ -200,7 +202,7 @@ export function buildTimingClipboard(project: CutProject, range: SheetRangeSelec
         paperTrackOffset,
         offsetFrames: frame - range.frameStart,
         kind: key ? 'key' : 'empty',
-        reference,
+        reference: timingEnclosureLabel(key) ? reference : undefined,
         keyId: key?.keyId,
         displayLabel: key?.displayLabel,
         paperToken: key?.paperToken,
@@ -310,9 +312,12 @@ export function moveTimingEventsInRange(
   }
   if (plan.status !== 'moved') return result
   let next = clearTimingRange(project, source.range)
-  const writeItem = createTimingClipboardWriter(source.clipboard, source.range.role, 'auto')
+  const writeItem = createTimingClipboardWriter(project, source.clipboard, source.range.role, 'auto')
   for (const item of source.items) {
-    next = writeItem(next, plan.destinationPaperTracks[item.paperTrackOffset], plan.destinationFrameStart + item.offsetFrames, item)
+    const track = plan.destinationPaperTracks[item.paperTrackOffset], frame = plan.destinationFrameStart + item.offsetFrames
+    next = writeItem(next, track, frame, item)
+    // A move preserves an old standalone annotation without duplicating it.
+    if (item.kind === 'empty' && item.reference) next = restoreTimingReferenceAt(next, track, frame, source.range.role, item.reference)
   }
   return { ...result, project: next }
 }
@@ -334,7 +339,7 @@ export function timingRangeSelectionForMoveResult(
 }
 
 export function clearTimingRange(project: CutProject, range: SheetRangeSelection & { role: 'action' | 'cell'; paperTrack: string }): CutProject {
-  let next = setTimingReferenceRange(project, { ...range, paperTracks: rangePaperTracks(range) }, false)
+  let next = clearTimingReferenceRange(project, { ...range, paperTracks: rangePaperTracks(range) })
   for (const paperTrack of rangePaperTracks(range)) {
     for (let frame = range.frameStart; frame <= range.frameEnd; frame += 1) {
       next = clearEvent(next, paperTrack, frame, range.role)
@@ -419,7 +424,7 @@ export function pasteTimingClipboardToProject(
   const bases = mode === 'repeat-range' || mode === 'repeat-to-end'
     ? rangeBases(target.frameStart, repeatEnd, clipboard.spanFrames)
     : [target.frameStart]
-  const writeItem = createTimingClipboardWriter(clipboard, target.role, content)
+  const writeItem = createTimingClipboardWriter(project, clipboard, target.role, content)
   for (const baseFrame of bases) {
     for (const item of clipboard.items) {
       const frame = baseFrame + item.offsetFrames
@@ -469,7 +474,7 @@ export function ensurePostRollCoversFrame(project: CutProject, frame: number): C
 }
 
 function clearTimingFrames(project: CutProject, role: SheetTimingRole, paperTracks: string[], frameStart: number, frameEnd: number): CutProject {
-  let next = setTimingReferenceRange(project, { role, paperTracks, frameStart, frameEnd }, false)
+  let next = clearTimingReferenceRange(project, { role, paperTracks, frameStart, frameEnd })
   for (const paperTrack of paperTracks) {
     for (let frame = frameStart; frame <= frameEnd; frame += 1) {
       next = clearEvent(next, paperTrack, frame, role)

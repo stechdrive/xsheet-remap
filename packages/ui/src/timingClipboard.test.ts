@@ -42,6 +42,8 @@ describe('timing clipboard across ACTION, CEL and additional columns', () => {
     const clipboard = buildTimingClipboard(marked, range('action', ['A'], 1, 1), 'copy')
     const paste = (project: CutProject, track: string) =>
       pasteTimingClipboardToProject(project, clipboard, { role: 'action', paperTrack: track, frameStart: 5, frameEnd: 5 }, 'overwrite', 'notation')
+    const overwritten = pasteTimingClipboardToProject(marked, clipboard, { role: 'action', paperTrack: 'B', frameStart: 1, frameEnd: 1 }, 'overwrite', 'notation')
+    expect(overwritten.logicalSheet.referenceMarks?.find(mark => mark.paperTrack === 'B')?.shape).toBe('circle')
     const result = paste(paste(marked, 'B'), 'C')
     expect(result.logicalSheet.referenceMarks).toEqual([
       { paperTrack: 'A', sheetRole: 'action', frame: 1 },

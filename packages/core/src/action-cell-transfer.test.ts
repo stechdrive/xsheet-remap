@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildActionCellTransferPlan, applyActionCellTransferPlan, createDefaultProject, createKey, setEvent, setTimingSpecialEvent,
-  setTimingReferenceAt, createProjectDocumentFromCutProject, parseProjectDocument, activeCutProjectFromDocument,
+  restoreTimingReferenceAt, setTimingReferenceAt, createProjectDocumentFromCutProject, parseProjectDocument, activeCutProjectFromDocument,
   createProjectHistory, commitHistory, undoHistory, redoHistory, ensureClipDocument, createClipNode, addClipLayers,
   bindClipCel, synchronizeClipBindings, buildClipRegistrationPlan, validateProject, selectTimingProcess, timingForProcess,
   buildProjectArchiveManifest, buildAeRemapPlan,
@@ -143,13 +143,18 @@ describe('ACTION to CEL numbering', () => {
     expect(plan.columns[0].usesNumericOrder).toBe(false)
     expect(plan.columns[0].additionalFrames).toEqual([])
   })
-  it('skips occupied/registered target columns including hidden marks, and rejects stale previews', () => {
+  it('preserves isolated legacy marks, transfers through blank CEL columns and rejects occupied or stale targets', () => {
     let source = write(createDefaultProject(), ['1', '○', '2'])
     source = write(source, ['1'], 1, 'B')
-    source = setTimingReferenceAt(source, 'B', -10, 'cell', 'circle')
+    source = restoreTimingReferenceAt(source, 'B', -10, 'cell', 'circle')
+    source = restoreTimingReferenceAt(source, 'B', 1, 'cell', true)
+    source = restoreTimingReferenceAt(source, 'B', 3, 'action', true)
     const plan = buildActionCellTransferPlan(source)
-    expect(plan.columns.find(column => column.paperTrack === 'B')?.status).toBe('occupied')
-    expect(numbers(applyActionCellTransferPlan(source, plan), 'B')).toEqual([])
+    expect(plan.columns.find(column => column.paperTrack === 'B')?.status).toBe('ready')
+    const transferred = applyActionCellTransferPlan(source, plan)
+    expect(numbers(transferred, 'B')).toEqual(['1'])
+    expect(transferred.logicalSheet.referenceMarks?.filter(mark => mark.paperTrack === 'B' && mark.sheetRole === 'cell'))
+      .toEqual([{ sheetRole: 'cell', paperTrack: 'B', frame: -10, shape: 'circle' }])
     expect(() => applyActionCellTransferPlan({ ...source }, plan)).toThrow('プレビュー')
     expect(buildActionCellTransferPlan(convert(source)).columns.find(column => column.paperTrack === 'A')?.status).toBe('occupied')
     const created = createKey(source, 'A', '1', 'manual', undefined, 'cell')

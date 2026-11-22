@@ -1,19 +1,39 @@
 import { sheetTimingRoleForEvent, sheetTimingRoleForKey, timingEventValueKind } from './project-shared'
 import { timingEventIndex, timingFrameLowerBound, timingGroupKey, timingKeyIndex } from './timing-index'
-import { setTimingReferenceAt, setTimingReferenceRange, timingReferenceAddress, type TimingReferenceRange } from './timing-reference'
+import { clearTimingReferenceAt, clearTimingReferenceRange, timingReferenceAddress, type TimingReferenceRange } from './timing-reference'
 import type { CutProject, ProcessTiming, SheetTimingRole, TimelineEvent, TimingEnclosure, TimingKey } from './types'
 
 function columnEvents(timing: ProcessTiming, role: SheetTimingRole, track: string) {
   return timingEventIndex(timing.events).groups.get(timingGroupKey(role, track)) ?? []
 }
 
-function namedLabel(key: TimingKey | undefined) {
+export function timingEnclosureLabel(key: TimingKey | undefined) {
   // Imported CLIP cel names may differ by whitespace or leading zeroes.
-  return key?.displayLabel.trim() ? key.displayLabel : ''
+  const label = key?.displayLabel ?? ''
+  const text = label.trim()
+  return text && !/^[○◯●]$/.test(text) ? label : ''
 }
 
 function entryLabel(keys: ReadonlyMap<string, TimingKey>, event: TimelineEvent) {
-  return timingEventValueKind(event) === 'cell' ? namedLabel(keys.get(event.keyId)) : ''
+  return timingEventValueKind(event) === 'cell' ? timingEnclosureLabel(keys.get(event.keyId)) : ''
+}
+
+/** Snapshot a destination column before a paste clears or moves its original events. */
+export function timingEnclosuresInColumn(project: CutProject, role: SheetTimingRole, track: string) {
+  const result = new Map<string, TimingEnclosure>()
+  const sheet = project.logicalSheet, keys = timingKeyIndex(sheet.keys)
+  for (const timing of [sheet, ...Object.values(sheet.processTimings?.inactive ?? {})]) {
+    if (!timing.referenceMarks?.length) continue
+    const events = columnEvents(timing, role, track)
+    for (const mark of timing.referenceMarks) {
+      if (mark.sheetRole !== role || mark.paperTrack !== track) continue
+      const event = events[timingFrameLowerBound(events, mark.frame)]
+      if (event?.frame !== mark.frame) continue
+      const label = entryLabel(keys, event)
+      if (label && result.get(label) !== 'triangle') result.set(label, mark.shape ?? 'triangle')
+    }
+  }
+  return result
 }
 
 function hasEnclosures(project: CutProject) {
@@ -41,6 +61,7 @@ function selectedLabels(project: CutProject, range: TimingReferenceRange) {
 function syncLabels(
   project: CutProject, role: SheetTimingRole, selected: ReadonlyMap<string, ReadonlySet<string>>,
   choose: (existing: TimingEnclosure | undefined) => TimingEnclosure | undefined,
+  clearedKeyIds?: ReadonlySet<string>,
 ): CutProject {
   if (!selected.size) return project
   const sheet = project.logicalSheet, keys = timingKeyIndex(sheet.keys)
@@ -56,6 +77,10 @@ function syncLabels(
     for (const process of processes) {
       for (const event of columnEvents(process.timing, role, track)) {
         const label = entryLabel(keys, event)
+        if (clearedKeyIds?.has(event.keyId)) {
+          if (process.marks.delete(timingReferenceAddress(event))) process.changed = true
+          continue
+        }
         if (!labels.has(label)) continue
         let group = groups.get(label)
         if (!group) {
@@ -94,18 +119,22 @@ function syncLabels(
   } }
 }
 
-/** User enclosure command. Empty and held positions are local paper annotations. */
+/** User commands act on drawing labels. Clearing also removes old positional annotations. */
 export function setLinkedTimingReferenceRange(project: CutProject, range: TimingReferenceRange, enabled: boolean | TimingEnclosure) {
   const start = Math.round(range.frameStart), end = Math.round(range.frameEnd)
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) return project
   const selection = { ...range, frameStart: start, frameEnd: end }
-  const next = setTimingReferenceRange(project, selection, enabled)
+  const next = enabled ? project : clearTimingReferenceRange(project, selection)
   const shape = enabled === true ? 'triangle' : enabled || undefined
   return syncLabels(next, range.role, selectedLabels(project, selection), () => shape)
 }
 
-export function addTimingCirclesToEntries(project: CutProject, range: TimingReferenceRange) {
-  return syncLabels(project, range.role, selectedLabels(project, range), existing => existing ?? 'circle')
+export function setTimingReferenceAt(project: CutProject, paperTrack: string, frame: number, role: SheetTimingRole, enabled: boolean | TimingEnclosure) {
+  return setLinkedTimingReferenceRange(project, { role, paperTracks: [paperTrack], frameStart: frame, frameEnd: frame }, enabled)
+}
+
+export function hasTimingEnclosureEntries(project: CutProject, range: TimingReferenceRange) {
+  return selectedLabels(project, range).size > 0
 }
 
 /** Batch operations such as renumbering or ACTION transfer already know which keys changed. */
@@ -113,34 +142,35 @@ export function inheritTimingEnclosuresForKeys(project: CutProject, keys: readon
   if (!hasEnclosures(project)) return project
   for (const role of ['action', 'cell'] as const) {
     const selected = new Map<string, Set<string>>()
+    const clearedKeyIds = new Set<string>()
     for (const key of keys) {
-      const label = namedLabel(key)
-      if (!label || sheetTimingRoleForKey(key) !== role) continue
+      if (sheetTimingRoleForKey(key) !== role) continue
+      const label = timingEnclosureLabel(key)
       let labels = selected.get(key.paperTrack)
       if (!labels) {
         labels = new Set()
         selected.set(key.paperTrack, labels)
       }
-      labels.add(label)
+      if (label) labels.add(label)
+      else clearedKeyIds.add(key.keyId)
     }
-    project = syncLabels(project, role, selected, existing => existing)
+    project = syncLabels(project, role, selected, existing => existing, clearedKeyIds)
   }
   return project
 }
 
 /** Apply the destination number's enclosure as part of placing its timing event. */
-export function inheritTimingEnclosure(before: CutProject, next: CutProject, event: TimelineEvent, fallback?: TimingEnclosure) {
+export function inheritTimingEnclosure(before: CutProject, next: CutProject, event: TimelineEvent,
+  options: { defaultEnclosure?: TimingEnclosure; enclosure?: TimingEnclosure }) {
   const sheet = before.logicalSheet
-  if (!fallback && !hasEnclosures(before)) return next
+  if (!options.enclosure && !options.defaultEnclosure && !hasEnclosures(before)) return next
   const role = sheetTimingRoleForEvent(event), track = event.paperTrack
   const keys = timingKeyIndex(next.logicalSheet.keys), label = entryLabel(keys, event)
   const mark = sheet.referenceMarks?.find(item => item.paperTrack === track && item.sheetRole === role && item.frame === event.frame)
-  if (!label) return mark ? setTimingReferenceAt(next, track, event.frame, role, false) : next
-  let preset: TimingEnclosure | undefined
+  if (!label) return mark ? clearTimingReferenceAt(next, track, event.frame, role) : next
   if (mark) {
     const column = columnEvents(sheet, role, track), previous = column[timingFrameLowerBound(column, event.frame)]
-    if (previous?.frame !== event.frame) preset = mark.shape ?? 'triangle'
-    else if (entryLabel(keys, previous) !== label) next = setTimingReferenceAt(next, track, event.frame, role, false)
+    if (previous?.frame !== event.frame || entryLabel(keys, previous) !== label) next = clearTimingReferenceAt(next, track, event.frame, role)
   }
-  return syncLabels(next, role, new Map([[track, new Set([label])]]), existing => preset ?? existing ?? fallback)
+  return syncLabels(next, role, new Map([[track, new Set([label])]]), existing => options.enclosure ?? existing ?? options.defaultEnclosure)
 }

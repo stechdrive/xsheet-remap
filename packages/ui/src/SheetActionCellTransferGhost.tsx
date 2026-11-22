@@ -1,7 +1,7 @@
 import { memo, useContext, useMemo } from 'react'
 import type { CutProject, SheetPage } from '@xsheet-remap/core'
 import { eventRectsForPages } from './sheet-layers-hit-geometry'
-import { continuationRenderItemsForPages, referenceOnlyRenderItemsForPage, sheetContinuationPathData, type SheetRenderModelContext } from './sheetRenderModel'
+import { continuationRenderItemsForPages, sheetContinuationPathData, type SheetRenderModelContext } from './sheetRenderModel'
 import { SheetRenderWindowContext } from './useSheetRenderWindow'
 import { sheetFrameRangeForWindow } from './sheetRenderWindowGeometry'
 import { useSheetTextMetricsRevision } from './useSheetTextMetricsRevision'
@@ -21,7 +21,6 @@ export const SheetActionCellTransferGhost = memo(function SheetActionCellTransfe
     const frameRange = sheetFrameRangeForWindow(previewContext, renderWindow)
     return {
       events: eventRectsForPages(project, context.template, [page], { frameRange, activeOverlayPaperTrack }).get(page.pageId) ?? [],
-      references: referenceOnlyRenderItemsForPage(previewContext, page, frameRange),
       continuations: continuationRenderItemsForPages(previewContext, [page], renderWindow).get(page.pageId) ?? [],
     }
     // Font loading changes fitted text without changing the project.
@@ -31,7 +30,6 @@ export const SheetActionCellTransferGhost = memo(function SheetActionCellTransfe
     {model.continuations.map((item, index) => <path key={`${item.eventId}:${index}`} className="timingContinuationLine"
       d={sheetContinuationPathData(item.path)} strokeWidth={item.strokeWidth} />)}
     <PaperCellCarryLayer context={previewContext} page={page} activeOverlayPaperTrack={activeOverlayPaperTrack} />
-    {model.references.map(item => item.textLayout.reference && <TimingReferenceSymbol key={item.eventId} geometry={item.textLayout.reference} pageSize={context.pageSize} />)}
     {model.events.map(({ event, eventKind, displayLabel, rect, textLayout }) => <g key={event.eventId}
       data-transfer-track={event.paperTrack} data-transfer-frame={event.frame}>
       <rect className="actionCellTransferGhostFill" x={rect.x} y={rect.y} width={rect.w} height={rect.h} />

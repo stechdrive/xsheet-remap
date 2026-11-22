@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createDefaultProject,
   createOrSetEvent,
-  setTimingReferenceAt,
+  setTimingReferenceAt, restoreTimingReferenceAt,
   setTimingSpecialEvent,
   registerAsset,
   sheetTimingRoleForEvent,
@@ -41,18 +41,19 @@ describe('reference notation editing', () => {
     const deleted = deleteTimelineFrames(inserted, { scope: 'track', role: 'cell', paperTrack: 'B', frameStart: 7, frameCount: 2, durationPolicy: 'preserve' })
     expect(deleted.logicalSheet.referenceMarks).toEqual(moved.project.logicalSheet.referenceMarks)
   })
-  it('copies numbered and empty marks across roles, repeats and overwrites old marks', () => {
-    const source = setTimingReferenceAt(setTimingReferenceAt(createOrSetEvent(createDefaultProject(), 'A', 1, 'cell').project, 'A', 1, 'cell', true), 'A', 2, 'cell', true)
+  it('copies only numbered marks across roles and removes overwritten legacy marks', () => {
+    const source = restoreTimingReferenceAt(setTimingReferenceAt(createOrSetEvent(createDefaultProject(), 'A', 1, 'cell').project, 'A', 1, 'cell', true), 'A', 2, 'cell', true)
     const clipboard = buildTimingClipboard(source, testRange('A', 1, 3, 'cell'), 'copy')
     const pasted = pasteTimingClipboardToProject(source, clipboard, { role: 'action', paperTrack: 'B', frameStart: 5, frameEnd: 10 }, 'repeat-range')
-    expect(pasted.logicalSheet.referenceMarks?.filter(mark => mark.sheetRole === 'action').map(mark => mark.frame)).toEqual([5, 6, 8, 9])
+    expect(pasted.logicalSheet.referenceMarks?.filter(mark => mark.sheetRole === 'action').map(mark => mark.frame)).toEqual([5, 8])
     expect(pasted.logicalSheet.events.filter(event => event.sheetRole === 'action' && event.paperTrack === 'B').map(event => event.frame)).toEqual([5, 8])
     const empty = buildTimingClipboard(source, testRange('A', 3, 3, 'cell'), 'copy')
-    const overwritten = pasteTimingClipboardToProject(pasted, empty, { role: 'action', paperTrack: 'B', frameStart: 6, frameEnd: 6 }, 'overwrite')
-    expect(overwritten.logicalSheet.referenceMarks?.filter(mark => mark.sheetRole === 'action').map(mark => mark.frame)).toEqual([5, 8, 9])
+    const legacy = restoreTimingReferenceAt(pasted, 'B', 6, 'action', true)
+    const overwritten = pasteTimingClipboardToProject(legacy, empty, { role: 'action', paperTrack: 'B', frameStart: 6, frameEnd: 6 }, 'overwrite')
+    expect(overwritten.logicalSheet.referenceMarks?.filter(mark => mark.sheetRole === 'action').map(mark => mark.frame)).toEqual([5, 8])
   })
   it('moves empty marks, counts mark-only collisions and clears them with Delete', () => {
-    const source = setTimingReferenceAt(setTimingReferenceAt(createDefaultProject(), 'A', 2, 'cell', true), 'B', 5, 'cell', true)
+    const source = restoreTimingReferenceAt(restoreTimingReferenceAt(createDefaultProject(), 'A', 2, 'cell', true), 'B', 5, 'cell', true)
     const result = moveTimingEventsInRange(source, testRange('A', 2, 2, 'cell'), testHit('A', 2, 'cell'), testHit('B', 5, 'cell'), ['A', 'B'])
     expect(result.status).toBe('moved')
     expect(result.collisionCount).toBe(1)
@@ -61,7 +62,7 @@ describe('reference notation editing', () => {
     expect(clearTimingRange(result.project, testRange('B', 5, 5, 'cell')).logicalSheet.referenceMarks).toEqual([])
   })
   it('shifts only the selected track and role for insertion/deletion', () => {
-    const source = setTimingReferenceAt(setTimingReferenceAt(createDefaultProject(), 'A', 5, 'cell', true), 'A', 5, 'action', true)
+    const source = restoreTimingReferenceAt(restoreTimingReferenceAt(createDefaultProject(), 'A', 5, 'cell', true), 'A', 5, 'action', true)
     const inserted = insertTimelineFrames(source, { scope: 'track', role: 'cell', paperTrack: 'A', atFrame: 4, frameCount: 3, durationPolicy: 'preserve' })
     expect(inserted.logicalSheet.referenceMarks?.map(mark => mark.frame)).toEqual([8, 5])
     const deleted = deleteTimelineFrames(inserted, { scope: 'track', role: 'cell', paperTrack: 'A', frameStart: 4, frameCount: 3, durationPolicy: 'preserve' })
@@ -237,10 +238,10 @@ describe('timing editing model', () => {
 
   it('plans from the grabbed cell without changing the project and commits the same sparse destination', () => {
     let project = createOrSetEvent(createDefaultProject(), 'A', 1, 'cell').project
-    project = setTimingReferenceAt(project, 'A', 2, 'cell', true)
+    project = restoreTimingReferenceAt(project, 'A', 2, 'cell', true)
     project = setTimingSpecialEvent(project, 'B', 3, 'reverse', 'cell')
     project = createOrSetEvent(project, 'B', 11, 'cell').project
-    project = setTimingReferenceAt(project, 'B', 11, 'cell', true) // Same cell counts only once.
+    project = restoreTimingReferenceAt(project, 'B', 11, 'cell', true) // Same cell counts only once.
     project = createOrSetEvent(project, 'B', 12, 'cell').project
     project = createOrSetEvent(project, 'C', 11, 'cell').project // Source gap: preserve it.
     project = createOrSetEvent(project, 'C', 13, 'action').project // Another role: no collision.
@@ -263,7 +264,7 @@ describe('timing editing model', () => {
 
   it('excludes overlapping source cells from collision feedback and retains invalid destination offsets', () => {
     let project = createOrSetEvent(createDefaultProject(), 'A', 1, 'cell').project
-    project = setTimingReferenceAt(project, 'A', 3, 'cell', true)
+    project = restoreTimingReferenceAt(project, 'A', 3, 'cell', true)
     const range = testMultiTrackRange(['A', 'B'], 1, 3, 'cell')
     const grab = testHit('B', 3, 'cell')
     const source = prepareTimingRangeMove(project, range, grab, ['A', 'B', 'C'])!

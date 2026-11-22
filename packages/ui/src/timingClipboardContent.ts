@@ -4,8 +4,8 @@ import {
   createKey,
   findTimingKeyByDisplayLabel,
   setEvent,
+  timingEnclosuresInColumn,
   setTimingSpecialEvent,
-  setTimingReferenceAt,
   sheetTimingRoleForKey,
   uniqueCspCellNameForSlot,
   updateKey,
@@ -15,6 +15,7 @@ import {
   type CutProject,
   type SheetTimingRole,
   type TimingKey,
+  type TimingEnclosure,
 } from '@xsheet-remap/core'
 import type { TimingClipboard, TimingPasteContent } from './appTypes'
 
@@ -23,21 +24,23 @@ type BindingSpec = Pick<CellBinding, 'slotId' | 'cspCellName' | 'assetId' | 'mat
 type BindingPolicy = 'omit' | 'preserve' | 'replace'
 
 /** One paste owns its key mapping, including repeats and unnumbered drawings. */
-export function createTimingClipboardWriter(clipboard: TimingClipboard, targetRole: SheetTimingRole, content: TimingPasteContent) {
+export function createTimingClipboardWriter(before: CutProject, clipboard: TimingClipboard, targetRole: SheetTimingRole, content: TimingPasteContent) {
   const bindingPolicy: BindingPolicy = content === 'with-bindings'
     ? 'replace'
     : content === 'notation' || clipboard.role !== targetRole ? 'omit' : 'preserve'
+  const destinationShapes = new Map<string, Map<string, TimingEnclosure>>()
   const mappedKeys = new Map<string, Map<string | ClipboardItem, string>>()
   return (project: CutProject, paperTrack: string, frame: number, item: ClipboardItem): CutProject => {
-    project = setTimingReferenceAt(project, paperTrack, frame, targetRole, false)
-    // An empty marked cell carries notation without introducing a timing event.
-    if (item.kind === 'empty') {
-      const cleared = clearEvent(project, paperTrack, frame, targetRole)
-      return item.reference ? setTimingReferenceAt(cleared, paperTrack, frame, targetRole, item.reference) : cleared
+    if (item.kind === 'empty') return clearEvent(project, paperTrack, frame, targetRole)
+    const style = { fontSizePx: item.fontSizePx, fontSizeMode: item.fontSizeMode, source: item.source }
+    if (item.kind !== 'key') return setTimingSpecialEvent(project, paperTrack, frame, item.kind, targetRole, style)
+    let shapes = destinationShapes.get(paperTrack)
+    if (!shapes) {
+      shapes = timingEnclosuresInColumn(before, targetRole, paperTrack)
+      destinationShapes.set(paperTrack, shapes)
     }
-    const eventOptions = { fontSizePx: item.fontSizePx, fontSizeMode: item.fontSizeMode, source: item.source,
+    const eventOptions = { ...style, enclosure: shapes.get(item.displayLabel ?? ''),
       defaultEnclosure: item.reference === true ? 'triangle' as const : item.reference || undefined }
-    if (item.kind !== 'key') return setTimingSpecialEvent(project, paperTrack, frame, item.kind, targetRole, eventOptions)
 
     const trackKeys = mappedKeys.get(paperTrack) ?? new Map<string | ClipboardItem, string>()
     mappedKeys.set(paperTrack, trackKeys)

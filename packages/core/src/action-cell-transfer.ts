@@ -2,7 +2,7 @@ import type { CutProject, TimelineEvent, TimingKey, TimingReferenceMark } from '
 import { keyInActiveProcess } from './process-timing'
 import { sheetTimingRoleForEvent, sheetTimingRoleForKey, timingEventValueKind } from './project-shared'
 import { timingReferenceAddress, timingReferenceMap } from './timing-reference'
-import { inheritTimingEnclosuresForKeys } from './linked-timing-enclosures'
+import { inheritTimingEnclosuresForKeys, timingEnclosureLabel } from './linked-timing-enclosures'
 import { collectActionDrawings } from './action-cell-drawings'
 import { numberActionDrawings } from './action-cell-numbering'
 
@@ -50,8 +50,7 @@ export function buildActionCellTransferPlan(project: CutProject, tracks = projec
     if (project.logicalSheet.keys.some(key => key.paperTrack === paperTrack && sheetTimingRoleForKey(key) === 'cell' && keyInActiveProcess(project, key) && bound.has(key.keyId))) {
       return { ...column, status: 'bound', reason: 'CELに素材の登録があります。' }
     }
-    if (project.logicalSheet.events.some(event => event.paperTrack === paperTrack && sheetTimingRoleForEvent(event) === 'cell')
-      || project.logicalSheet.referenceMarks?.some(mark => mark.paperTrack === paperTrack && mark.sheetRole === 'cell')) {
+    if (project.logicalSheet.events.some(event => event.paperTrack === paperTrack && sheetTimingRoleForEvent(event) === 'cell')) {
       return { ...column, status: 'occupied', reason: 'CELに記入があります。' }
     }
     const drawings = collectActionDrawings(stream, keys)
@@ -59,7 +58,7 @@ export function buildActionCellTransferPlan(project: CutProject, tracks = projec
     return { ...column, ...notes, status: 'ready', drawingCount: numbers.size, openIntervals: drawings.openIntervals,
       events: drawings.occurrences.map(({ source, sourceLabel, drawingId }) => ({ source, sourceLabel,
         number: drawingId === null ? null : numbers.get(drawingId)!,
-        ...(timingEventValueKind(source) === 'cell' ? { enclosure: references.get(timingReferenceAddress(source)) } : {}),
+        ...(timingEventValueKind(source) === 'cell' && timingEnclosureLabel(keys.get(source.keyId)) ? { enclosure: references.get(timingReferenceAddress(source)) } : {}),
       })) }
   })
   return { source: project, columns }
@@ -71,7 +70,10 @@ export function applyActionCellTransferPlan(project: CutProject, plan: ActionCel
   const columns = plan.columns.filter(column => column.status === 'ready')
   if (!columns.length) return project
   const keys: TimingKey[] = [...project.logicalSheet.keys], events = [...project.logicalSheet.events]
-  const marks: TimingReferenceMark[] = [...project.logicalSheet.referenceMarks ?? []]
+  // Discard legacy marks only where an incoming CEL entry will be written.
+  const destinations = new Set(columns.flatMap(column => column.events.map(item =>
+    timingReferenceAddress({ sheetRole: 'cell', paperTrack: column.paperTrack, frame: item.source.frame }))))
+  const marks: TimingReferenceMark[] = (project.logicalSheet.referenceMarks ?? []).filter(mark => !destinations.has(timingReferenceAddress(mark)))
   const nextKeyId = idAllocator('cell_key', keys.map(key => key.keyId)), nextEventId = idAllocator('cell_event', events.map(event => event.eventId))
   for (const column of columns) {
     const numbered = new Map<number, string>()
@@ -91,8 +93,6 @@ export function applyActionCellTransferPlan(project: CutProject, plan: ActionCel
       if (item.enclosure) marks.push({ paperTrack: column.paperTrack, sheetRole: 'cell', frame: item.source.frame,
         ...(item.enclosure === 'circle' ? { shape: 'circle' } : {}) })
     }
-    const occupied = new Set(column.events.map(item => item.source.frame))
-    for (const mark of project.logicalSheet.referenceMarks ?? []) if (mark.sheetRole === 'action' && mark.paperTrack === column.paperTrack && !occupied.has(mark.frame)) marks.push({ ...mark, sheetRole: 'cell' })
   }
   const next = { ...project, logicalSheet: { ...project.logicalSheet, keys, events, referenceMarks: marks } }
   return inheritTimingEnclosuresForKeys(next, keys.slice(project.logicalSheet.keys.length))

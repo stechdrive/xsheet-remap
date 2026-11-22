@@ -1,6 +1,6 @@
 import { cleanup, render, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { addOverlayPaperTrack, createDefaultProject, createOrSetEvent, digitalStandardSheetTemplate, setTimingReferenceAt, setTimingSpecialEvent, standardA3SheetTemplate, updateLogicalSheetSettings, type CutProject, type SheetTemplate } from '@xsheet-remap/core'
+import { addOverlayPaperTrack, createDefaultProject, createOrSetEvent, digitalStandardSheetTemplate, restoreTimingReferenceAt, setTimingSpecialEvent, standardA3SheetTemplate, updateLogicalSheetSettings, type CutProject, type SheetTemplate } from '@xsheet-remap/core'
 import { createSheetRenderModelContext } from './sheetRenderModel'
 import { eventRectsForPages, projectTimingHitForFrame, rectForHit } from './sheet-layers-hit-geometry'
 import { paperTrackOrderForRole } from './app-sheet-geometry'
@@ -16,7 +16,7 @@ afterEach(cleanup)
 function fixture(template: SheetTemplate = standardA3SheetTemplate, project: CutProject = createDefaultProject()) {
   project = updateLogicalSheetSettings(project, { durationFrames: 288 })
   project = createOrSetEvent(project, 'A', 1, 'cell').project
-  project = setTimingReferenceAt(project, 'A', 2, 'cell', true)
+  project = restoreTimingReferenceAt(project, 'A', 2, 'cell', true)
   project = setTimingSpecialEvent(project, 'A', 3, 'blank', 'cell')
   project = setTimingSpecialEvent(project, 'A', 4, 'inbetween', 'cell')
   project = setTimingSpecialEvent(project, 'A', 5, 'reverse', 'cell')

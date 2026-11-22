@@ -1,4 +1,4 @@
-import { addTimingCirclesToEntries } from '@xsheet-remap/core'
+import { hasTimingEnclosureEntries } from '@xsheet-remap/core'
 import { paperTrackDisplayRole } from '@xsheet-remap/core'
 import type { SheetColumnAddContext, SheetColumnAddKind } from './sheetColumnModel'
 import type { TimelineLaneInsertRequest } from './TimelineLaneInsertionOverlay'
@@ -2405,7 +2405,10 @@ export function useSheetCanvasController(props: SheetCanvasProps) {
   const timelineMemoContext = Boolean(contextMenu?.timelineMemoIds?.length)
   const frameOperationContext = contextMenu?.hit?.role === 'action' || contextMenu?.hit?.role === 'cell' || contextMenu?.hit?.role === 'sound' || contextMenu?.hit?.role === 'camera'
   const contextTimingRange = timingSelectionRange(contextMenu?.hit ?? null, rangeContainsHit(props.rangeSelection, contextMenu?.hit ?? null) ? props.rangeSelection : null)
-  const canAddContextCircles = Boolean(contextTimingRange && addTimingCirclesToEntries(props.project, contextTimingRange) !== props.project)
+  const canEncloseEntries = Boolean(contextTimingRange && hasTimingEnclosureEntries(props.project, contextTimingRange))
+  const canClearEnclosures = canEncloseEntries || Boolean(contextTimingRange && props.project.logicalSheet.referenceMarks?.some(mark =>
+    mark.sheetRole === contextTimingRange.role && contextTimingRange.paperTracks.includes(mark.paperTrack)
+    && mark.frame >= contextTimingRange.frameStart && mark.frame <= contextTimingRange.frameEnd))
   const canCopyContextRange = soundContext
     ? Boolean(props.selectedSoundCueId || props.rangeSelection?.role === 'sound')
     : cameraContext
@@ -2463,7 +2466,7 @@ export function useSheetCanvasController(props: SheetCanvasProps) {
     openOverlayPaperTrackEditor, openOverlayPaperTrackMenu, submitPaperTrackEditor, handlePointerUp, handleDrop, handleDragOver,
     handleViewportDragOver, handleViewportDragLeave, handleViewportDrop, handleViewportPointerDown, ...touchNavigation, contextProcessMove, contextProcessMoveOptions, canCopyContextRange,
     handlePointerDownCapture: handleViewportPointerDownCapture,
-    canPasteContextOverwrite, canPasteContextInsert, canPasteContextRepeatRange, canPasteContextRepeatToEnd, canAddContextCircles, hasSheetContextMenuItems,
+    canPasteContextOverwrite, canPasteContextInsert, canPasteContextRepeatRange, canPasteContextRepeatToEnd, canEncloseEntries, canClearEnclosures, hasSheetContextMenuItems,
     overlayPaperTrackMenuTrack, hoverPreviewItems, hoverPreviewPosition, activeRange, soundContext, cameraContext, timelineMemoContext, viewportClassName,
   }
 }

@@ -3,6 +3,7 @@ import { bytesFromDigits, digitsFromBytes, invalid, MAX_FRAMES, MAX_LINK_BYTES, 
 import type { LinkColumn, LinkCue, SheetLinkPage, TextField } from './model'
 import { readPoints, writePoints } from './timing'
 import { readStackGuides, writeStackGuides } from './stackGuides'
+import { omittedPart } from './retention'
 
 const shapes = ['range', 'fade-in', 'fade-out', 'overlap'] as const
 const roles = ['start', 'intermediate', 'end'] as const
@@ -27,9 +28,12 @@ function checksum(bytes: Uint8Array) {
 export function encodeSheetLink(packet: SheetLinkPage): string | undefined {
   const s = packet.sheet, out = new Writer()
   if (!s.names.length || s.names.length > MAX_TRACKS || packet.pages > MAX_LINK_PAGES ||
+    s.cues.length > 4096 || s.fields.length > 8192 ||
+    s.cues.some(c => c.id > MAX_LINK_EVENTS || c.lane > 127 || (c.camera?.points?.length ?? 0) > 4096) ||
     s.duration + s.pre + s.post > MAX_FRAMES || s.columns.reduce((n, c) => n + c.points.length + c.marks.length, 0) > MAX_LINK_EVENTS) return
   out.append(s.group)
-  out.uint(Number(s.digital) + 2 * Number(packet.whole) + 4 * packet.omitted + (s.guides.length ? HAS_STACK_GUIDES : 0))
+  const omissions = ((packet.omitted & 3) << 2) | ((packet.omitted & ~3) << 3)
+  out.uint(Number(s.digital) | (Number(packet.whole) << 1) | omissions | (s.guides.length ? HAS_STACK_GUIDES : 0))
   for (const value of [s.title, s.episode, s.scene, s.cut]) out.text(value)
   out.uint(s.fps)
   out.int(s.origin)
@@ -63,7 +67,8 @@ export function encodeSheetLink(packet: SheetLinkPage): string | undefined {
     out.uint(cue.frameEnd - cue.frameStart)
     out.text(cue.laneName)
     out.text(cue.label)
-    out.text(cue.text)
+    if (packet.omitted & omittedPart.dialogue && cue.role === 'sound') out.uint(Number(!!cue.textOmitted))
+    else out.text(cue.text)
     out.uint(cue.camera ? 1 + shapes.indexOf(cue.camera.shape) : 0)
     if (cue.camera) {
       const points = cue.camera.points ?? []
@@ -94,7 +99,8 @@ export function encodeSheetLink(packet: SheetLinkPage): string | undefined {
 export function decodeSheetLink(digits: string): SheetLinkPage {
   const checked = unpackLink(bytesFromDigits(digits)), raw = checked.subarray(0, -2)
   if (checked.length < 12 || checksum(raw) !== (checked.at(-2)! << 8 | checked.at(-1)!)) invalid()
-  const r = new Reader(raw), group = r.take(8), flags = r.uint(15 | HAS_STACK_GUIDES)
+  const r = new Reader(raw), group = r.take(8), flags = r.uint(255)
+  const omitted = ((flags >> 2) & 3) | ((flags >> 3) & ~3)
   const title = r.text(), episode = r.text(), scene = r.text(), cut = r.text()
   const fps = r.uint(1000), origin = r.int(MAX_FRAMES), duration = r.uint(MAX_FRAMES), pre = r.uint(MAX_FRAMES), post = r.uint(MAX_FRAMES)
   const page = r.uint(MAX_LINK_PAGES), pages = r.uint(MAX_LINK_PAGES), from = origin + r.int(), to = from + r.uint(MAX_FRAMES)
@@ -119,8 +125,11 @@ export function decodeSheetLink(digits: string): SheetLinkPage {
   const cues: LinkCue[] = []
   for (let n = r.uint(4096); n; n--) {
     const id = r.uint(MAX_LINK_EVENTS), slot = r.uint(255), frameStart = from + r.int(), frameEnd = frameStart + r.uint(MAX_FRAMES)
-    const laneName = r.text(), label = r.text(), text = r.text(), shape = r.uint(shapes.length)
+    const laneName = r.text(), label = r.text(), compact = (omitted & omittedPart.dialogue) && !(slot % 2)
+    const textOmitted = compact && r.uint(1)
+    const text = compact ? '' : r.text(), shape = r.uint(shapes.length)
     const cue: LinkCue = { id, role: slot % 2 ? 'camera' : 'sound', lane: slot >> 1, laneName, frameStart, frameEnd, label, text }
+    if (textOmitted) cue.textOmitted = true
     if (shape) {
       const points: CameraInstructionPoint[] = Array.from({ length: r.uint(4096) }, (_, i) => ({
         pointId: 'point_' + i, role: roles[r.uint(2)]!, frameOffset: r.uint(frameEnd - frameStart), label: r.text(),
@@ -144,7 +153,7 @@ export function decodeSheetLink(digits: string): SheetLinkPage {
   r.end()
   return {
     sheet: { group, title, episode, scene, cut, fps, origin, duration, pre, post, digital, names, vacant, guides, columns, cues, fields },
-    page, pages, from, to, whole: !!(flags & 2), omitted: (flags >> 2) & 3
+    page, pages, from, to, whole: !!(flags & 2), omitted
   }
 }
 

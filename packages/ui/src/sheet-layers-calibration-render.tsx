@@ -13,6 +13,7 @@ import { AutoCalibrationOverlayState, CalibrationGuideMetrics, CalibrationPointK
 import { SvgMultilineTspans } from './SvgMultilineTspans'
 import { useSheetTextMetricsRevision } from './useSheetTextMetricsRevision'
 import { withProjectSheetQr } from './projectSheetQr'
+import { SheetQrWarning } from './SheetQrWarning'
 
 export function AutoCalibrationGuideOverlay({
   overlay,
@@ -113,7 +114,7 @@ function calibrationHandlePath(point: NormalizedPoint, metrics: CalibrationGuide
 }
 
 export const TemplateChrome = memo(function TemplateChrome({
-  project, page, context,
+  project, page, context, editorHost,
   template,
   paperTracks = template.defaults.paperTracks,
   timelineLanes,
@@ -125,6 +126,7 @@ export const TemplateChrome = memo(function TemplateChrome({
   project: CutProject
   page: SheetPage
   context: SheetRenderModelContext
+  editorHost: HTMLElement | null
   template: SheetTemplate
   paperTracks?: string[]
   timelineLanes?: SheetTemplateLayoutResolveOptions['timelineLanes']
@@ -143,7 +145,11 @@ export const TemplateChrome = memo(function TemplateChrome({
     void metricsRevision
     return showLabels ? withProjectSheetQr(model,context,project,page) : model
   }, [model,context,project,page,showLabels,metricsRevision])
-  return <TemplateChromeLayer model={projected} showLines={showLines} showLabels={showLabels} />
+  return <>
+    <TemplateChromeLayer model={projected} showLines={showLines} showLabels={showLabels} />
+    {showLabels && editorHost && model.branding && <SheetQrWarning host={editorHost}
+      header={model.branding.qrRect} warning={projected.branding?.warning} />}
+  </>
 })
 
 export const GridOverlay = memo(function GridOverlay({

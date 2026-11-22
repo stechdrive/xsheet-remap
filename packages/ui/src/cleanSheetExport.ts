@@ -570,13 +570,6 @@ function drawTemplateGridHeaderLabels(
     ctx.restore()
     ctx.save()
     ctx.fillStyle = name.color
-    if (chrome.branding.warning) {
-      ctx.font = fontDeclaration(11, TEMPLATE_CANVAS_FONT_FAMILY, 400)
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(chrome.branding.warning, (qrRect.x + qrRect.w/2) * context.pageSize.widthPx,
-        offsetY + (qrRect.y + qrRect.h/2) * context.pageSize.heightPx)
-    }
     ctx.font = fontDeclaration(name.fontSizePx, TEMPLATE_CANVAS_FONT_FAMILY, 400)
     ctx.textAlign = 'right'
     ctx.textBaseline = 'alphabetic'

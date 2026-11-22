@@ -8,7 +8,7 @@ import { sheetStackGuide, type LinkStackGuide } from './stackGuides'
 
 export interface LinkColumn { index: number; points: LinkPoint[]; marks: [number, TimingEnclosure][] }
 export type LinkCue = Pick<TimedRangeCue, 'role' | 'frameStart' | 'frameEnd' | 'label' | 'text'> & {
-  id: number; lane: number; laneName: string; camera?: Pick<NonNullable<TimedRangeCue['camera']>, 'shape' | 'points'>
+  id: number; lane: number; laneName: string; textOmitted?: true; camera?: Pick<NonNullable<TimedRangeCue['camera']>, 'shape' | 'points'>
 }
 export type TextField = [scope: string, key: string, value: string, kind?: SheetFormFieldValue['kind']]
 export interface LinkSheet {
@@ -106,7 +106,7 @@ export function collectLinkSheet(project: CutProject, template: SheetTemplate, s
   return result
 }
 
-export function selectLinkPage(source: LinkSheet, page: SheetPage, count: number, whole: boolean, tier: number): SheetLinkPage {
+export function selectLinkPage(source: LinkSheet, page: SheetPage, count: number, whole: boolean): SheetLinkPage {
   const { frameStart: from, frameEnd: to } = page
   const columns = whole ? source.columns : source.columns.map(col => {
     const points: LinkPoint[] = []
@@ -131,7 +131,6 @@ export function selectLinkPage(source: LinkSheet, page: SheetPage, count: number
   })
   return {
     page: page.pageIndex + 1, pages: count, from, to, whole,
-    omitted: (tier < 2 && cues.length ? 1 : 0) | (tier < 3 && fields.length ? 2 : 0),
-    sheet: { ...source, columns, cues: tier >= 2 ? cues : [], fields: tier >= 3 ? fields : [] }
+    omitted: 0, sheet: { ...source, columns, cues, fields }
   }
 }

@@ -8,6 +8,7 @@ import { collectLinkSheet, selectLinkPage } from './model'
 import { encodeSheetLink } from './packet'
 import { openSheetLink } from './restore'
 import { sheetQrCandidates } from './index'
+import { limitLinkPage, qrOmissionOrder } from './retention'
 
 describe('printed BG/BOOK instructions', () => {
   it.each([standardA3SheetTemplate, digitalStandardSheetTemplate])('restores labels, anchors and stacking order on $name', async template => {
@@ -22,7 +23,7 @@ describe('printed BG/BOOK instructions', () => {
     const source = project.stackGuideLabels
     const sheet = collectLinkSheet(project, template)
     const page = createSheetPages(template, project.logicalSheet.durationFrames)[0]!
-    const full = selectLinkPage(sheet, page, 1, true, 3)
+    const full = selectLinkPage(sheet, page, 1, true)
     const qr = encodeSheetLink(full)!
     const copy = openSheetLink('#s=' + qr).workspace!.project
     // The editable XSR obtained from a scan keeps both identically named guides.
@@ -42,7 +43,7 @@ describe('printed BG/BOOK instructions', () => {
     const renamed = { ...project, stackGuideLabels: source.map(g => ({ ...g, label: g.label + '改' })) }
     expect(collectLinkSheet(renamed, template).group).not.toEqual(sheet.group)
     const attached = { ...project, stackGuideLabels: source.map(g => ({ ...g, clipLayerId: 'layer-id', assetIds: ['art-id'] })) }
-    expect(encodeSheetLink(selectLinkPage(collectLinkSheet(attached, template), page, 1, true, 3))).toBe(qr)
+    expect(encodeSheetLink(selectLinkPage(collectLinkSheet(attached, template), page, 1, true))).toBe(qr)
   })
 
   it('keeps guides on every partial page at minimum capacity and joins repeated scans once', () => {
@@ -52,7 +53,7 @@ describe('printed BG/BOOK instructions', () => {
     const pages = createSheetPages(template, 288), cache = new Map<string, string>()
     const storage = { getItem: (k: string) => cache.get(k) ?? null, setItem: (k: string, v: string) => cache.set(k, v) }
     const scan = (i: number) => {
-      const packet = selectLinkPage(collectLinkSheet(project, template), pages[i]!, 2, false, 1)
+      const packet = limitLinkPage(selectLinkPage(collectLinkSheet(project, template), pages[i]!, 2, false), qrOmissionOrder.at(-1)!)
       return openSheetLink('#s=' + encodeSheetLink(packet), storage)
     }
     for (const i of [1, 1, 0]) {

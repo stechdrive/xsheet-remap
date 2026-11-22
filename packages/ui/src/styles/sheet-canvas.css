@@ -366,6 +366,47 @@
   line-height: 0;
 }
 
+.sheetQrWarning {
+  position: absolute;
+  z-index: 8;
+  line-height: 1.4;
+}
+
+.sheetQrWarning button {
+  display: grid;
+  place-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #ac752c;
+  border-radius: 4px;
+  background: #ffefd0;
+  color: #704400;
+  font: 17px/1 system-ui, sans-serif;
+  cursor: help;
+}
+
+.sheetQrWarningDetails {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  width: max-content;
+  max-width: min(25em, 76vw);
+  max-height: 45vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: #26312b;
+  color: #fff;
+  font: 13px/1.5 system-ui, sans-serif;
+  text-align: left;
+}
+
+@media print {
+  .sheetQrWarning { display: none !important; }
+}
+
 .sheetMetadataEditorLayer {
   position: absolute;
   z-index: 7;

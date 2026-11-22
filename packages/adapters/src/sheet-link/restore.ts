@@ -3,9 +3,10 @@ import {
   timingSpecialMarkerKeyId, withSheetTemplatePaperTracks, type CutProject, type SheetTemplate,
 } from '@xsheet-remap/core'
 import { invalid, MAX_LINK_EVENTS } from './bytes'
-import type { SheetLinkPage } from './model'
+import type { LinkCue, SheetLinkPage } from './model'
 import { decodeSheetLink } from './packet'
 import { restoreTextNote } from './textNotes'
+import { omittedPart } from './retention'
 
 export interface OpenedSheetLink { workspace?: { project: CutProject; template: SheetTemplate }; message: string; error?: boolean }
 
@@ -13,6 +14,16 @@ function header(packet: SheetLinkPage) {
   const s = packet.sheet
   return JSON.stringify([s.group, packet.pages, s.title, s.episode, s.scene, s.cut, s.fps, s.origin, s.duration,
   s.pre, s.post, s.digital, s.names, s.vacant, s.guides])
+}
+
+function missingParts(packet: SheetLinkPage) {
+  const { legacyCues, sound, dialogue, camera } = omittedPart
+  const mask = packet.omitted & legacyCues ? packet.omitted | sound | camera : packet.omitted
+  return (mask & ~legacyCues) | (mask & sound ? dialogue : 0)
+}
+
+function covers(a: SheetLinkPage, b: SheetLinkPage) {
+  return (a.whole || !b.whole) && (missingParts(a) & ~missingParts(b)) === 0
 }
 
 export function restoreSheetLink(current: SheetLinkPage, others: SheetLinkPage[] = []): OpenedSheetLink {
@@ -36,17 +47,16 @@ export function restoreSheetLink(current: SheetLinkPage, others: SheetLinkPage[]
   project.stackGuideLabels = s.guides.map((guide, i) => ({ ...guide, labelId: 'qr-guide-' + i, assetIds: [] }))
   project.sheetView.activePageId = 'page_' + current.page
   if (pages.length > 1) project.sheetView.viewMode = 'single-page'
-  const keys = new Map<string, string>(), events = new Set<string>(), marks = new Set<string>(), cues = new Set<number>()
+  const keys = new Map<string, string>(), events = new Set<string>(), marks = new Set<string>(), cues = new Map<number, LinkCue>()
   const notes = new Map<string, [string, string, string]>()
-  const missingCues = new Set<number>(), missingFields = new Set<number>()
+  const missingByPage = new Map<number, number>()
   let count = 0
   for (const p of packets) {
     const bounds = pages[p.page - 1]
     if (!bounds || bounds.frameStart !== p.from || bounds.frameEnd !== p.to) invalid()
     seenPages.add(p.page)
     for (let i = p.whole ? 1 : p.page; i <= (p.whole ? p.pages : p.page); i++) {
-      if (p.omitted & 1) missingCues.add(i)
-      if (p.omitted & 2) missingFields.add(i)
+      missingByPage.set(i, (missingByPage.get(i) ?? ~0) & missingParts(p))
     }
     for (const col of p.sheet.columns) {
       const paperTrack = s.names[col.index >> 1]!, sheetRole = col.index % 2 ? 'cell' : 'action'
@@ -77,17 +87,8 @@ export function restoreSheetLink(current: SheetLinkPage, others: SheetLinkPage[]
       }
     }
     for (const cue of p.sheet.cues) {
-      const key = cue.id
-      if (cues.has(key)) continue
-      cues.add(key)
-      const lanes = sheet.timelineSections.find(section => section.role === cue.role)!.lanes!
-      while (lanes.length <= cue.lane) lanes.push({ laneId: 'qr-' + cue.role + '-' + lanes.length, order: lanes.length, label: String(lanes.length + 1) })
-      const lane = lanes[cue.lane]!
-      if (cue.laneName) lane.label = cue.laneName
-      project.timedRangeCues.push({
-        cueId: 'qr-cue-' + key, role: cue.role, frameStart: cue.frameStart, frameEnd: cue.frameEnd,
-        laneId: lane.laneId, label: cue.label, text: cue.text, camera: cue.camera, source: 'import'
-      })
+      const existing = cues.get(cue.id)
+      if (!existing || existing.textOmitted && !cue.textOmitted) cues.set(cue.id, cue)
     }
     const form = project.sheetFormData
     for (const [scope, key, value, kind = 'text'] of p.sheet.fields) {
@@ -103,16 +104,24 @@ export function restoreSheetLink(current: SheetLinkPage, others: SheetLinkPage[]
       }
     }
   }
-  for (const [scope, key, value] of notes.values()) project.memos.push(restoreTextNote(scope, key, value, project))
-  for (const p of packets) {
-    if (!(p.omitted & 1)) { if (p.whole) missingCues.clear(); else missingCues.delete(p.page) }
-    if (!(p.omitted & 2)) { if (p.whole) missingFields.clear(); else missingFields.delete(p.page) }
+  for (const cue of cues.values()) {
+    const lanes = sheet.timelineSections.find(section => section.role === cue.role)!.lanes!
+    while (lanes.length <= cue.lane) lanes.push({ laneId: 'qr-' + cue.role + '-' + lanes.length, order: lanes.length, label: String(lanes.length + 1) })
+    const lane = lanes[cue.lane]!
+    if (cue.laneName) lane.label = cue.laneName
+    project.timedRangeCues.push({
+      cueId: 'qr-cue-' + cue.id, role: cue.role, frameStart: cue.frameStart, frameEnd: cue.frameEnd,
+      laneId: lane.laneId, label: cue.label, text: cue.text, camera: cue.camera, source: 'import'
+    })
   }
+  for (const [scope, key, value] of notes.values()) project.memos.push(restoreTextNote(scope, key, value, project))
   sheet.events.sort((a, b) => a.frame - b.frame)
   const done = all || seenPages.size === pages.length
   const progress = done ? '全' + pages.length + 'ページを復元しました。' :
     '全' + pages.length + 'ページ中' + seenPages.size + 'ページを復元しました。残りのシートのQRも同じブラウザで読み取ってください。'
-  const missing = [missingCues.size && 'SOUND・CAMERA', missingFields.size && 'MEMOなどの補足文字'].filter(Boolean).join('、')
+  const mask = [...missingByPage.values()].reduce((a, b) => a | b, 0)
+  const missing = [mask & omittedPart.sound && 'SOUND', mask & omittedPart.camera && 'CAMERA',
+    [...cues.values()].some(c => c.textOmitted) && 'セリフ本文', mask & omittedPart.fields && 'MEMOなどの補足文字'].filter(Boolean).join('、')
   return { workspace: { project, template }, message: progress + (missing ? ' 容量のため一部の' + missing + 'は省略されています。' : '') }
 }
 
@@ -129,28 +138,33 @@ export function openSheetLink(hash: string, storage?: Pick<Storage, 'getItem' | 
     const digits = hash.slice(3), current = decodeSheetLink(digits)
     const id = Array.from(current.sheet.group, b => b.toString(16).padStart(2, '0')).join('')
     const prefix = 'xsheet-remap:qr:1:' + id + ':', others: SheetLinkPage[] = []
+    const samePage: { digits: string; packet: SheetLinkPage }[] = []
     let saved = true, tooLarge = false, digitsRead = digits.length, eventsRead = 0
     if (current.pages > 1 && !(current.whole && !current.omitted)) {
       const identity = header(current)
-      for (let i = 1; i <= current.pages; i++) {
+      scan: for (let i = 1; i <= current.pages; i++) {
         try {
           const data = storage?.getItem(prefix + i)
-          if (data && data !== digits && data.length <= 5481) {
-            digitsRead += data.length
+          if (!data || data.length > 24 * 5482) continue
+          for (const entry of data.split('.', 25)) {
+            if (entry === digits || entry.length > 5481) continue
+            digitsRead += entry.length
             if (digitsRead > 2_000_000) {
               tooLarge = true
-              break
+              break scan
             }
-            const part = decodeSheetLink(data)
+            const part = decodeSheetLink(entry)
             if (part.page === i && header(part) === identity) {
-              eventsRead += part.sheet.columns.reduce((n, c) => n + c.points.length + c.marks.length, part.sheet.guides.length)
+              eventsRead += part.sheet.columns.reduce((n, c) => n + c.points.length + c.marks.length,
+                part.sheet.guides.length + part.sheet.cues.length + part.sheet.fields.length)
               if (eventsRead > MAX_LINK_EVENTS * 2) {
                 tooLarge = true
-                break
+                break scan
               }
               // All matching pages repeat the same labels. Keep one decoded copy in memory.
               part.sheet.guides = current.sheet.guides
               others.push(part)
+              if (i === current.page) samePage.push({ digits: entry, packet: part })
             }
           }
         } catch { /* Ignore a damaged or inaccessible cached scan. */ }
@@ -158,8 +172,13 @@ export function openSheetLink(hash: string, storage?: Pick<Storage, 'getItem' | 
     }
     const result = restoreSheetLink(current, tooLarge ? [] : others)
     if (tooLarge) result.message += ' 記憶済みのシートが結合上限を超えたため、今回はこのQRの内容を表示しています。'
-    if (current.pages > 1) {
-      try { if (storage) storage.setItem(prefix + current.page, digits); else saved = false } catch { saved = false }
+    if (current.pages > 1 && !tooLarge) {
+      // A whole-cut scan and a richer single-page scan can complement each other.
+      // Decimal packets have no dots; older one-packet cache entries work unchanged.
+      const entries = samePage.some(entry => covers(entry.packet, current))
+        ? samePage.map(entry => entry.digits)
+        : [...samePage.filter(entry => !covers(current, entry.packet)).map(entry => entry.digits), digits]
+      try { if (storage) storage.setItem(prefix + current.page, entries.join('.')); else saved = false } catch { saved = false }
       if (!current.whole && !saved) result.message += ' このブラウザでは読み取り済みページを記憶できません。'
     }
     return result

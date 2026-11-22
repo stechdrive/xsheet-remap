@@ -1,5 +1,5 @@
 import { timelineMemos, type CutProject, type NormalizedRect, type SheetPage } from '@xsheet-remap/core'
-import { sheetQrCandidates, sheetQrRuns, SHEET_LINK_PREFIX, type SheetQrCandidate } from '@xsheet-remap/adapters'
+import { sheetQrCandidates, sheetQrMissingItems, sheetQrRuns, SHEET_LINK_PREFIX, type SheetQrCandidate } from '@xsheet-remap/adapters'
 import { annotationTextLines, annotationVerticalLayout, resolveAnnotationTextFontSizePx } from './annotationTextLayout'
 import { indexSheetPageMemosByPage, pageMemoCanvasRenderItemsForIndexedPage, templateMemoTargetGeometries } from './pageMemoProjection'
 import { metadataTextRenderItemsForPage, type SheetRenderModelContext } from './sheetRenderModel'
@@ -98,8 +98,16 @@ export function withProjectSheetQr(chrome: TemplateChromeRenderModel, context: S
   const body = memo && px(memo, size)
   const sourceId = project.sheetView.pages.find(p => p.pageId === page.pageId)?.sourceId
   const scan = sourceId && project.sheetView.sources.some(s => s.sourceId === sourceId && s.kind === 'sheet-scan')
+  const scope = context.cutGroup?.activeCutId
+  const missing = (mask: number | 'all') => sheetQrMissingItems(project, context.template, page, context.pages.length, mask, scope).join('、')
+  const place = (candidate: SheetQrCandidate, area: Rect) => {
+    const branding = renderQr(candidate, area, size, base)
+    const items = candidate.omitted && missing(candidate.omitted)
+    if (items) branding.warning = 'このページのQRでは' + items + 'を省略しました。'
+    return { ...chrome, branding }
+  }
   let occupied: Rect[] | undefined, hadCandidate = false
-  for (const candidates of sheetQrCandidates(project, context.template, page, context.pages.length, context.cutGroup?.activeCutId)) {
+  for (const candidates of sheetQrCandidates(project, context.template, page, context.pages.length, scope)) {
     hadCandidate = true
     for (const candidate of candidates) {
       if (top.w / candidate.modules < pitch * .75) continue
@@ -113,15 +121,16 @@ export function withProjectSheetQr(chrome: TemplateChromeRenderModel, context: S
         if (r.x < top.x && r.y < y + side && r.y + r.h > y) x = Math.max(x, Math.ceil(r.x + r.w + 3))
       }
       if (x + side > size.widthPx - 16 || y < 0) continue
-      return { ...chrome, branding: renderQr(candidate, { x, y, w: side, h: side }, size, base) }
+      return place(candidate, { x, y, w: side, h: side })
     }
     if (body && !scan) {
       occupied ??= occupiedMemoRects(context, project, page, body)
       for (const candidate of candidates) {
         const area = freeCorner(body, candidate.modules, occupied, pitch)
-        if (area) return { ...chrome, branding: renderQr(candidate, area, size, base) }
+        if (area) return place(candidate, area)
       }
     }
   }
-  return { ...chrome, branding: { ...base, url: '', qrPath: '', warning: hadCandidate ? 'QR空き不足' : 'QR容量超過' } }
+  const reason = hadCandidate ? '復元用QRを置く空きがありません。' : '復元情報がQRの容量を超えています。'
+  return { ...chrome, branding: { ...base, warning: reason + 'このQRはブラウザ版を開きます。' + missing('all') + 'は復元できません。' } }
 }

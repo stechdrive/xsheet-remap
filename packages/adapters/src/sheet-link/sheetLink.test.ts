@@ -6,6 +6,7 @@ import { sheetQrCandidates, sheetQrRuns, SHEET_LINK_PREFIX } from './index'
 import { collectLinkSheet, selectLinkPage } from './model'
 import { decodeSheetLink, encodeSheetLink } from './packet'
 import { openSheetLink } from './restore'
+import { limitLinkPage, omittedPart } from './retention'
 import { readPoints, writePoints, type LinkPoint } from './timing'
 
 describe('printed sheet links', () => {
@@ -76,7 +77,7 @@ describe('printed sheet links', () => {
     const source = collectLinkSheet(project, template)
     source.columns = [{ index: 0, points: [[8, 'A'], [146, 'B'], [299, 'C']], marks: [] }]
     const pages = createSheetPages(template, 300, 1)
-    const scan = (n: number) => '#s=' + encodeSheetLink(selectLinkPage(source, pages[n]!, 3, false, 3))
+    const scan = (n: number) => '#s=' + encodeSheetLink(selectLinkPage(source, pages[n]!, 3, false))
     const cache = new Map<string, string>(), storage = { getItem: (k: string) => cache.get(k) ?? null, setItem: (k: string, v: string) => { cache.set(k, v) } }
     const fromSheet = (s: string) => openSheetLink(s, storage)
     expect(fromSheet(scan(1)).workspace!.project.logicalSheet.events.map(e => e.frame)).toEqual([8, 146])
@@ -91,5 +92,30 @@ describe('printed sheet links', () => {
     raw[4]! ^= 8
     expect(openSheetLink('#s=' + digitsFromBytes(raw)).workspace).toBeUndefined()
     expect(() => decodeSheetLink('0'.repeat(5482))).toThrow()
+  })
+
+  it('fills dialogue from overlapping scans in either order and keeps the richest cached copy', () => {
+    const project = createProjectFromTemplate(template)
+    project.logicalSheet.durationFrames = 300
+    project.timedRangeCues = [{ cueId: 'voice', role: 'sound', laneId: 's', label: '少女', text: 'また明日', frameStart: 142, frameEnd: 152 }]
+    const source = collectLinkSheet(project, template), pages = createSheetPages(template, 300, 1)
+    const scan = (i: number, mask = 0, whole = false) =>
+      '#s=' + encodeSheetLink(limitLinkPage(selectLinkPage(source, pages[i]!, 3, whole), mask))
+    const brief = scan(0, omittedPart.dialogue), full = scan(1)
+    for (const order of [[brief, full], [full, brief], [full, scan(1, omittedPart.dialogue)], [full, scan(1, omittedPart.dialogue, true)]]) {
+      const cache = new Map<string, string>(), storage = { getItem: (k: string) => cache.get(k) ?? null, setItem: (k: string, v: string) => cache.set(k, v) }
+      for (const hash of [...order, scan(2)]) {
+        const result = openSheetLink(hash!, storage)
+        const missing = hash === brief && hash === order[0]
+        expect(result.message.includes('セリフ本文')).toBe(missing)
+        expect(result.workspace!.project.timedRangeCues).toMatchObject([{ label: '少女', frameStart: 142, frameEnd: 152, text: missing ? '' : 'また明日' }])
+      }
+    }
+  })
+
+  it('still reads the printed 0.1.877 digital sheet with both guides and full dialogue', () => {
+    const result = openSheetLink('#s=05095538583067156700307062784000038543400313170810340641290005690923855796411780117299400000009555580961685497950220704097045435060964087690366780000121383287004639869898057940399943905095831945891512719704109092725704338379124244800000756669411204923553075200356945')
+    expect(result.workspace!.project.stackGuideLabels.map(g => g.label)).toEqual(['BG', 'BOOK-1'])
+    expect(result.workspace!.project.timedRangeCues.map(c => c.text)).toEqual(['おはよう', 'ゆっくり'])
   })
 })

@@ -2,7 +2,7 @@ import { useNativeFileDropEvents } from './useNativeFileDropEvents'
 import { useBrowserFileOwnership } from './useBrowserFileOwnership'
 import { useProjectFileCommands } from './useProjectFileCommands'
 import { emptyProjectFileLocation } from './projectFileLocation'
-import { documentFileKind, readBrowserSheetLink, type DocumentFileKind, type DocumentFileSource } from '@xsheet-remap/adapters'
+import { documentFileKind, readBrowserSheetLink, type OpenedSheetLink, type DocumentFileKind, type DocumentFileSource } from '@xsheet-remap/adapters'
 import { planPaperTranscriptionImport, type PaperTranscriptionImportOptions, type PaperTranscriptionRequest, type PaperTranscriptionResult } from '@xsheet-remap/core'
 import { isCompositionKey } from './compositionKeyboard'
 import { baseTimingProcessId, baseTimingProject, setBaseTimingProcess, remapClipTracks, type ClipTrackCorrespondence } from '@xsheet-remap/core'
@@ -147,18 +147,13 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
   )
   const unsavedProjectChangesRef = useRef(hasUnsavedProjectChanges)
   unsavedProjectChangesRef.current = hasUnsavedProjectChanges
-  const applyScannedPage = useEffectEvent(async (event: HashChangeEvent) => {
-    const hash = new URL(event.newURL).hash
-    if (!hash.startsWith('#s=') || hash !== window.location.hash) return
-    if (panel === 'template') { window.location.reload(); return } // The template editor owns its draft guard.
-    const result = readBrowserSheetLink(hash)
+  async function openRecoveredSheet(result: OpenedSheetLink, stillCurrent = () => true) {
     if (result.workspace) {
       if (unsavedProjectChangesRef.current && !await confirmUserAction('保存していない変更があります。現在のプロジェクトを閉じてQRのシートを開きますか？',
         { title: 'シートQRを開く', okLabel: '開く' })) {
-        if (hash === window.location.hash) window.history.replaceState(window.history.state, '', event.oldURL)
-        return
+        return false
       }
-      if (hash !== window.location.hash) return
+      if (!stillCurrent()) return false
       const loaded = synchronizeClipBindings(ensureClipDocument(result.workspace.project))
       const document = createProjectDocumentFromCutProject(loaded, { sheetTemplate: result.workspace.template })
       projectRef.current = replaceProjectDocument(document)
@@ -171,6 +166,15 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
       resetClipWorkspaceView('sheet')
     }
     setExportOperationNotice({ message: result.message, error: result.error })
+    return Boolean(result.workspace)
+  }
+  const applyScannedPage = useEffectEvent(async (event: HashChangeEvent) => {
+    const hash = new URL(event.newURL).hash
+    if (!hash.startsWith('#s=') || hash !== window.location.hash) return
+    if (panel === 'template') { window.location.reload(); return } // The template editor owns its draft guard.
+    const result = readBrowserSheetLink(hash)
+    if (!await openRecoveredSheet(result, () => hash === window.location.hash) && result.workspace && hash === window.location.hash)
+      window.history.replaceState(window.history.state, '', event.oldURL)
   })
   useEffect(() => {
     if (appKind !== 'remap') return
@@ -2482,7 +2486,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     clipDropContext: clipImportContext.current,
     workMode, handleWorkModeChange, newImageProcessId, handleNewImageProcessChange, baseProcessId, handleBaseProcessChange,
     pendingClipImageDrop: pendingClipImageDrop?.source === project && workMode === 'clip' ? pendingClipImageDrop : null, setPendingClipImageDrop, applyClipImageDrop,
-    appKind, collapseEditorSheetPanes, appProfile, history, paperSheetInputRef, project, projectInputRef, initialDirectory, handleOpenProject, handleOpenClip, handleDocumentDrop,
+    appKind, collapseEditorSheetPanes, appProfile, history, paperSheetInputRef, project, projectInputRef, initialDirectory, handleOpenProject, handleOpenClip, handleDocumentDrop, openRecoveredSheet,
     template, runtimeSourceImageUrls, autoCalibrationRunning,
     autoCalibrationMessage, autoCalibrationOverlay, calibrationLoupeOpen, panel, editMode, setEditMode,
     zoom, setZoom, zoomMode, showTemplate, setShowTemplate, showTemplateGuides, setShowTemplateGuides,

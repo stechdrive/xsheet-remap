@@ -411,9 +411,10 @@ export function metadataTextRenderItemsForPage(
   context: SheetRenderModelContext,
   page: SheetPage,
   measurement: TextMeasurementProvider = sharedTextMeasurementProvider,
+  projectedFields?: TemplateFormFieldRenderModel[],
 ): SheetMetadataTextRenderItem[] {
   const sharedLabels = sharedCutNumberLabels(context)
-  const formFields = buildTemplateChromeRenderModel(
+  const formFields = projectedFields ?? buildTemplateChromeRenderModel(
     context.template, context.paperTracks, context.displayDurationFrames,
     { timelineLanes: context.timelineLanes, layoutOverrides: context.project.sheetView.layoutOverrides },
   ).formFields

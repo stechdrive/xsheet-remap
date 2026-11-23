@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createProjectFromTrackLabels, createStackGuideLabel, digitalStandardSheetTemplate, standardA3SheetTemplate as base, withSheetTemplatePaperTracks, type CutProject } from '@xsheet-remap/core'
-import { openSheetLink } from '@xsheet-remap/adapters'
+import { openSheetLink, openImageSheetPackets, richerSheetImage, SHEET_IMAGE_URL } from '@xsheet-remap/adapters'
 import { APP_LINK_URL } from './appLinkQr'
 import { withProjectSheetQr } from './projectSheetQr'
 import { createSheetRenderModelContext } from './sheetRenderModel'
@@ -12,6 +12,7 @@ function model(p: CutProject, sheet = template) {
   const chrome = buildTemplateChromeRenderModel(sheet, ctx.paperTracks, ctx.displayDurationFrames, { timelineLanes: ctx.timelineLanes })
   return {
     base: chrome.branding!, memo: chrome.formFields.find(f => f.fieldId === 'memo.body')!.rect,
+    chrome: (i: number) => withProjectSheetQr(chrome, ctx, p, ctx.pages[i]!),
     qr: (i: number) => withProjectSheetQr(chrome, ctx, p, ctx.pages[i]!).branding!
   }
 }
@@ -124,22 +125,48 @@ describe('QR placement and recovery on standard sheets', () => {
     ])
   })
 
-  it('uses L only to preserve dialogue after the full-text M options are exhausted', () => {
+  it('uses the full ordinary QR first, then the expanded field before dropping instructions', () => {
     const p = createProjectFromTrackLabels(names, { template })
     const text = cueText(1050)
     const cue = { cueId: 's', role: 'sound' as const, laneId: 's', frameStart: 1, frameEnd: 5, label: '声', text: '明日ね' }
     p.timedRangeCues = [cue]
     p.cut.custom = { '補足': text }
     const supplemental = model(p).qr(0)
-    expect(supplemental.warning).toContain('補足（1件）')
+    expect(supplemental.warning).toBeUndefined()
     expect(openSheetLink(new URL(supplemental.url).hash).workspace!.project.timedRangeCues[0]!.text).toBe(cue.text)
     const large = { ...p, timedRangeCues: [{ ...cue, text: cueText(1050, 1100) }] }
     const low = model(large).qr(0)
-    expect(low.warning).toContain('補足（1件）')
-    expect(low.warning).not.toContain('セリフ')
-    expect(openSheetLink(new URL(low.url).hash).workspace!.project.timedRangeCues[0]!.text).toBe(large.timedRangeCues[0]!.text)
+    expect(low.url).toBe(SHEET_IMAGE_URL)
+    expect(low.warning).toBeUndefined()
+    const ctx = createSheetRenderModelContext(large, template)
+    const payload = richerSheetImage(large, template, ctx.pages[0]!, ctx.pages.length, '')!
+    const restored = openImageSheetPackets([payload.packed]).workspace!.project
+    expect(restored.timedRangeCues[0]!.text).toBe(large.timedRangeCues[0]!.text)
+    expect(restored.cut.custom).toEqual(large.cut.custom)
     const cameraOnly = { ...p, cut: { ...p.cut, custom: {} }, timedRangeCues: [{ ...cue, role: 'camera' as const, text }] }
-    expect(model(cameraOnly).qr(0).warning).toContain('CAMERA指示（1件）')
+    expect(model(cameraOnly).qr(0)).toMatchObject({ url: SHEET_IMAGE_URL, warning: undefined })
+  })
+
+  it.each([base, digitalStandardSheetTemplate])('returns the reserved area to its original use after shortening the sheet on $name', preset => {
+    const p = createProjectFromTrackLabels(names, { template: preset })
+    const initial = model(p, preset).chrome(0)
+    const cue = { cueId: 's', role: 'sound' as const, label: 'ミカ', laneId: 'voice', text: cueText(1800), frameStart: 2, frameEnd: 8 }
+    const full = model({ ...p, timedRangeCues: [cue] }, preset).chrome(0)
+    expect(full.branding!.url).toBe(SHEET_IMAGE_URL)
+    const memo = (chrome: typeof initial) => chrome.formFields.find(f => f.fieldId === 'memo.body')!.rect
+    if (preset === base) {
+      expect(initial.formFields.some(f => f.regionId === 'top_count_table_area')).toBe(true)
+      expect(full.formFields.some(f => f.regionId === 'top_count_table_area')).toBe(false)
+      expect(full.formLabels.some(l => l.key.startsWith('top_count_table_area:'))).toBe(false)
+      expect(memo(full)).toEqual(memo(initial))
+    } else {
+      expect(memo(full).x).toBe(memo(initial).x)
+      expect(memo(full).x + memo(full).w).toBeLessThan(full.branding!.qrRect.x)
+      expect(memo(initial).x + memo(initial).w).toBeCloseTo(full.branding!.qrRect.x + full.branding!.qrRect.w)
+    }
+    const small = model({ ...p, timedRangeCues: [{ ...cue, text: 'おはよう' }] }, preset).chrome(0)
+    expect(new URL(small.branding!.url).hash).toMatch(/^#s=/)
+    expect(small.formFields).toEqual(initial.formFields)
   })
 
   it('retains mandatory text and camera/sound ahead of optional MEMO text when space runs out', () => {

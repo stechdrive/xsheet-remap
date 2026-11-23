@@ -40,8 +40,9 @@ import {
   normalizedRectToPixelEdges,
   type TemplateGridPathRenderModel,
 } from './templateEditorGeometry'
+import { sheetImageExportDpi } from './standardSheetTemplate'
 import { sheetImageFileName } from './outputFileNames'
-import { withProjectSheetQr } from './projectSheetQr'
+import { projectSheetChrome, withProjectSheetQr } from './projectSheetQr'
 import { annotationTextLines, annotationVerticalLayout, resolveAnnotationTextFontSizePx } from './annotationTextLayout'
 import { drawVerticalGlyph, type VerticalTextGlyph } from './verticalTextLayout'
 import { buildSoundCuePageTextLayouts } from './soundCueGeometry'
@@ -67,6 +68,7 @@ import { buildTimelineMemoTextLayout } from './timelineMemoTextLayout'
 import { positionMultilineTextLines } from './multilineTextLayout'
 import { colorWithOpacity, timedRangeCueColumnPaint } from './timedRangeCueAppearance'
 import { pageMemoRenderItemsForPage, templateMemoTargetGeometries } from './pageMemoProjection'
+import { sheetRasterDensity } from '@xsheet-remap/adapters'
 
 export type SheetImageExportFormat = 'jpg' | 'png' | 'psd'
 
@@ -170,6 +172,7 @@ export async function renderSheetImageExports(
   await waitForSheetExportFonts(project, template, options.format === 'psd')
   const context = createLayerContext(project, template, runtimeSourceImageUrls, renderOptions)
   const layers = await renderSheetExportLayers(context, normalizeExportOptions(project, options))
+  const dpi = sheetImageExportDpi(template)
   const extension = options.format
   const mimeType = extension === 'jpg' ? 'image/jpeg' : 'image/png'
   const totalPages = Math.max(1, context.pages.length)
@@ -194,7 +197,7 @@ export async function renderSheetImageExports(
       })
       results.push({
         bytes: await writeSheetTextPsd(context.pageSize.widthPx, context.pageSize.heightPx,
-          context.pageSize.dpi ?? template.page.dpi ?? 72, psdLayers, composite),
+          dpi, psdLayers, composite),
         fileName,
         mimeType: 'image/vnd.adobe.photoshop',
         extension,
@@ -203,7 +206,8 @@ export async function renderSheetImageExports(
       continue
     }
     results.push({
-      bytes: await imageDataToBytes(composite, mimeType, extension === 'jpg' ? 0.92 : undefined),
+      bytes: sheetRasterDensity(await imageDataToBytes(composite, mimeType, extension === 'jpg' ? 0.92 : undefined),
+        extension, dpi),
       fileName,
       mimeType,
       extension,
@@ -399,7 +403,7 @@ function renderTemplateDrawingLayer(
   for (const page of context.pages) {
     const offsetY = page.pageIndex * context.pageSize.heightPx
     if (options.content === 'lines') {
-      if (options.includeStaticChrome) drawTemplateStaticChrome(ctx, context, chrome, offsetY)
+      if (options.includeStaticChrome) drawTemplateStaticChrome(ctx, context, withProjectSheetQr(chrome, context, context.project, page), offsetY)
       drawTemplateGridHeaderLines(ctx, context, chrome, offsetY)
     } else {
       drawTemplateGridHeaderLabels(ctx, context, withProjectSheetQr(chrome, context, context.project, page), offsetY)
@@ -655,7 +659,7 @@ function renderMetadataTextLayer(context: SheetExportLayerContext): ImageData {
   const textMeasurement = createCanvasTextMeasurementProvider(() => ctx)
   for (const page of context.pages) {
     const offsetY = page.pageIndex * context.pageSize.heightPx
-    for (const item of metadataTextRenderItemsForPage(context, page, textMeasurement)) {
+    for (const item of metadataTextRenderItemsForPage(context, page, textMeasurement, projectSheetChrome(context, context.project, page).formFields)) {
       ctx.save()
       ctx.beginPath()
       ctx.rect(

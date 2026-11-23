@@ -12,7 +12,7 @@ import { GridOverlayLayer, TemplateChromeLayer } from './SheetTemplateLayers'
 import { AutoCalibrationOverlayState, CalibrationGuideMetrics, CalibrationPointKind } from './app-foundation'
 import { SvgMultilineTspans } from './SvgMultilineTspans'
 import { useSheetTextMetricsRevision } from './useSheetTextMetricsRevision'
-import { withProjectSheetQr } from './projectSheetQr'
+import { projectSheetChrome, withProjectSheetQr } from './projectSheetQr'
 import { SheetQrWarning } from './SheetQrWarning'
 
 export function AutoCalibrationGuideOverlay({
@@ -143,8 +143,8 @@ export const TemplateChrome = memo(function TemplateChrome({
   const projected = useMemo(() => {
     // Font readiness changes the occupied extent of existing memo text.
     void metricsRevision
-    return showLabels ? withProjectSheetQr(model,context,project,page) : model
-  }, [model,context,project,page,showLabels,metricsRevision])
+    return withProjectSheetQr(model, context, project, page)
+  }, [model, context, project, page, metricsRevision])
   return <>
     <TemplateChromeLayer model={projected} showLines={showLines} showLabels={showLabels} />
     {showLabels && editorHost && model.branding && <SheetQrWarning host={editorHost}
@@ -183,9 +183,9 @@ export const GridOverlay = memo(function GridOverlay({
   return model ? <GridOverlayLayer model={model} showLines={showLines} showLabels={showLabels} /> : null
 })
 
-export const MetadataTextLayer = memo(function MetadataTextLayer({ context, page }: { context: SheetRenderModelContext; page: SheetPage }) {
+export const MetadataTextLayer = memo(function MetadataTextLayer({ context, project, page }: { context: SheetRenderModelContext; project?: CutProject; page: SheetPage }) {
   useSheetTextMetricsRevision()
-  const items = metadataTextRenderItemsForPage(context, page)
+  const items = metadataTextRenderItemsForPage(context, page, undefined, project && projectSheetChrome(context, project, page).formFields)
   const clipPrefix = useId().replace(/:/g, '')
   if (items.length === 0) return null
   return (

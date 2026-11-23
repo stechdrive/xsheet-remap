@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { digitalStandardSheetTemplate, standardA3SheetTemplate, resolveSheetTemplatePageSize,
   withSheetTemplatePaperTracks, type SheetTemplate } from '@xsheet-remap/core'
 import { buildTemplateChromeRenderModel } from './templateEditorGeometry'
+import { sheetImageExportDpi } from './standardSheetTemplate'
 import { buildSheetTemplateBranding } from './sheetTemplateBranding'
 import { createTemplateDraft, ensureEditableTemplateDraft, finalizeTemplateDraftForApply } from './templateDrafts'
 import { templateChromePaperModel } from './canvasKitTemplateModel'
@@ -38,6 +39,15 @@ describe('standard sheet app link', () => {
     }
     expect(buildTemplateChromeRenderModel(finalizeTemplateDraftForApply(template)).branding).not.toBeNull()
     expect(buildTemplateChromeRenderModel(JSON.parse(JSON.stringify(template)) as SheetTemplate).branding).not.toBeNull()
+  })
+
+  it('uses the A3 print density for a saved digital standard and respects custom export densities', () => {
+    const saved: SheetTemplate = JSON.parse(JSON.stringify(digitalStandardSheetTemplate))
+    const expanded = withSheetTemplatePaperTracks(saved, ['A', 'B', 'C'])
+    expect(sheetImageExportDpi(expanded)).toBe(150)
+    const custom = ensureEditableTemplateDraft(saved)
+    expect(sheetImageExportDpi(custom)).toBe(72)
+    expect(sheetImageExportDpi({ ...custom, page: { ...custom.page, dpi: 300 } })).toBe(300)
   })
 
   it('keeps branding anchored when logical digital columns and duration grow; custom metadata keeps its full width', () => {

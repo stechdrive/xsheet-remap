@@ -1,6 +1,7 @@
 import { deflateSync, inflateSync } from 'fflate'
 
-export const SHEET_LINK_PREFIX = 'https://stechdrive.github.io/xsheet-remap/#s='
+import { MAX_IMAGE_PACKET_BYTES } from './format'
+
 // Largest packed record that fits the URL prefix and numeric fragment in a version 40-L QR.
 export const MAX_LINK_BYTES = 2886
 export const MAX_RECORD_BYTES = 256 * 1024
@@ -70,7 +71,9 @@ export class Reader {
 // Fixed-width decimal blocks preserve leading zero bytes and let a standard QR
 // reader use numeric mode for the URL fragment. All arithmetic is bounded to 96 bits.
 const widths = [0, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25, 27, 29]
-export const MAX_LINK_DIGITS = Math.floor(MAX_LINK_BYTES / 12) * 29 + widths[MAX_LINK_BYTES % 12]!
+const digitLimit = (bytes: number) => Math.floor(bytes / 12) * 29 + widths[bytes % 12]!
+export const MAX_LINK_DIGITS = digitLimit(MAX_LINK_BYTES)
+export const MAX_IMAGE_DIGITS = digitLimit(MAX_IMAGE_PACKET_BYTES)
 export function digitsFromBytes(bytes: Uint8Array): string {
   let digits = ''
   for (let i = 0; i < bytes.length; i += 12) {
@@ -82,8 +85,8 @@ export function digitsFromBytes(bytes: Uint8Array): string {
   return digits
 }
 
-export function bytesFromDigits(digits: string): Uint8Array {
-  if (!digits.length || digits.length > MAX_LINK_DIGITS || /[^0-9]/u.test(digits)) invalid()
+export function bytesFromDigits(digits: string, maxBytes = MAX_LINK_BYTES): Uint8Array {
+  if (!digits.length || digits.length > digitLimit(maxBytes) || /[^0-9]/u.test(digits)) invalid()
   const bytes: number[] = []
   for (let i = 0; i < digits.length; i += 29) {
     const block = digits.slice(i, i + 29)
@@ -97,7 +100,7 @@ export function bytesFromDigits(digits: string): Uint8Array {
     }
     if (n) invalid()
   }
-  if (bytes.length > MAX_LINK_BYTES) invalid()
+  if (bytes.length > maxBytes) invalid()
   return Uint8Array.from(bytes)
 }
 
@@ -112,6 +115,21 @@ export function packLink(raw: Uint8Array) {
   if (compressed) result.set(head.bytes, 1)
   result.set(data, result.length - data.length)
   return result
+}
+
+export function checksum(bytes: Uint8Array) {
+  let value = 0xffff
+  for (const byte of bytes) {
+    value ^= byte << 8
+    for (let i = 0; i < 8; i++) value = (value << 1 ^ (value & 0x8000 ? 0x1021 : 0)) & 0xffff
+  }
+  return value
+}
+
+export function checkedPacketBody(bytes: Uint8Array) {
+  const checked = unpackLink(bytes), raw = checked.subarray(0, -2)
+  if (checked.length < 12 || checksum(raw) !== (checked.at(-2)! << 8 | checked.at(-1)!)) invalid()
+  return raw
 }
 
 export function unpackLink(bytes: Uint8Array) {

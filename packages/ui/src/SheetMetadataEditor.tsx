@@ -16,6 +16,8 @@ import {
 import { DurationFrameControl } from './DurationFrameControl'
 import { isCompositionKey } from './compositionKeyboard'
 import { TooltipTarget } from './Tooltip'
+import type { SheetRenderModelContext } from './sheetRenderModel'
+import { withProjectSheetQr } from './projectSheetQr'
 import { buildTemplateChromeRenderModel } from './templateEditorGeometry'
 import { resolveMultilineFormTextLayout } from './formTextLayout'
 import type { TemplateRegionAnnotationTarget } from './appTypes'
@@ -30,6 +32,7 @@ type EditableMetadataRegion = SheetTemplate['regions'][number] & {
 }
 
 export function SheetMetadataEditor({
+  context,
   project,
   template,
   page,
@@ -44,6 +47,7 @@ export function SheetMetadataEditor({
   onFormFieldChange,
   onAnnotationRegionSelect = () => {},
 }: {
+  context?: SheetRenderModelContext
   project: CutProject
   template: SheetTemplate
   page: SheetPage
@@ -79,13 +83,14 @@ export function SheetMetadataEditor({
       layoutOverrides: project.sheetView.layoutOverrides,
     }),
   }))
-  const chrome = useMemo(
+  const baseChrome = useMemo(
     () => buildTemplateChromeRenderModel(template, paperTracks, displayDurationFrames, {
       layoutOverrides: project.sheetView.layoutOverrides,
       timelineLanes,
     }),
     [displayDurationFrames, paperTracks, project.sheetView.layoutOverrides, template, timelineLanes],
   )
+  const chrome = context ? withProjectSheetQr(baseChrome, context, project, page) : baseChrome
   const formFields = chrome.formFields.filter(field => field.editable)
   const activeMetadata = regionLayouts.find(item => item.region.regionId === editingRegionId) ?? null
   const activeForm = formFields.find(field => field.key === editingRegionId) ?? null
@@ -518,6 +523,7 @@ function SheetFormFieldControl({
   onInlineDraftChange,
   onChange,
 }: {
+  context?: SheetRenderModelContext
   project: CutProject
   field: ReturnType<typeof buildTemplateChromeRenderModel>['formFields'][number]
   pageId: string
@@ -623,6 +629,7 @@ function BuiltinMetadataFieldControl({
   onMetadataChange,
   onDurationChange,
 }: {
+  context?: SheetRenderModelContext
   project: CutProject
   field: ReturnType<typeof buildTemplateChromeRenderModel>['formFields'][number]
   onMetadataChange: (field: CutMetadataFieldId, value: string, customKey?: string) => void

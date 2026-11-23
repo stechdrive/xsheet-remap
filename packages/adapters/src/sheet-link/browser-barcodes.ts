@@ -1,0 +1,12 @@
+// The browser only ships the ECC200 codec and image geometry used by sheet recovery.
+export { default as DataMatrixDefaultPlacement } from '@zxing/library/es2015/core/datamatrix/encoder/DefaultPlacement.js'
+export { default as DataMatrixSymbolInfo } from '@zxing/library/es2015/core/datamatrix/encoder/SymbolInfo.js'
+export { default as GenericGF } from '@zxing/library/es2015/core/common/reedsolomon/GenericGF.js'
+export { default as ReedSolomonEncoder } from '@zxing/library/es2015/core/common/reedsolomon/ReedSolomonEncoder.js'
+export { default as BinaryBitmap } from '@zxing/library/es2015/core/BinaryBitmap.js'
+export { default as DataMatrixReader } from '@zxing/library/es2015/core/datamatrix/DataMatrixReader.js'
+export { default as DecodeHintType } from '@zxing/library/es2015/core/DecodeHintType.js'
+export { default as HybridBinarizer } from '@zxing/library/es2015/core/common/HybridBinarizer.js'
+export { default as PerspectiveTransform } from '@zxing/library/es2015/core/common/PerspectiveTransform.js'
+export { default as ResultMetadataType } from '@zxing/library/es2015/core/ResultMetadataType.js'
+export { default as RGBLuminanceSource } from '@zxing/library/es2015/core/RGBLuminanceSource.js'

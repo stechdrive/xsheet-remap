@@ -304,7 +304,7 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
                       annotationRenderItems={referenceAnnotationRenderItemsByPage.get(page.pageId) ?? { strokes: [], texts: [] }}
                     />
                   )}
-                  {showInputContent && <MetadataTextLayer context={sheetRenderModelContext} page={page} />}
+                  {showInputContent && <MetadataTextLayer context={sheetRenderModelContext} project={props.project} page={page} />}
                   {showInputContent && <TimingContinuationLayer items={continuationItems} pageSize={sheetPageSize} />}
                   {showTemplateLines && (
                     <WorkRangeOverlay
@@ -508,6 +508,7 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
                 )}
                 {!isCalibrating && (
                   <SheetMetadataEditor
+                    context={sheetRenderModelContext}
                     project={props.project}
                     template={props.template}
                     page={page}

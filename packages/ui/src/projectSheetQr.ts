@@ -1,10 +1,10 @@
-import { timelineMemos, type CutProject, type NormalizedRect, type SheetPage } from '@xsheet-remap/core'
-import { sheetQrCandidates, sheetQrMissingItems, sheetQrRuns, SHEET_LINK_PREFIX, type SheetQrCandidate } from '@xsheet-remap/adapters'
+import { resolveSheetTemplateRegionRect, timelineMemos, type CutProject, type NormalizedRect, type SheetPage } from '@xsheet-remap/core'
+import { richerSheetImage, sheetImageRuns, SHEET_IMAGE_SIDE, SHEET_IMAGE_URL, sheetQrCandidates, sheetQrMissingItems, sheetQrRuns, SHEET_LINK_PREFIX, type SheetQrCandidate } from '@xsheet-remap/adapters'
 import { annotationTextLines, annotationVerticalLayout, resolveAnnotationTextFontSizePx } from './annotationTextLayout'
 import { indexSheetPageMemosByPage, pageMemoCanvasRenderItemsForIndexedPage, templateMemoTargetGeometries } from './pageMemoProjection'
 import { metadataTextRenderItemsForPage, type SheetRenderModelContext } from './sheetRenderModel'
 import type { SheetTemplateBranding } from './sheetTemplateBranding'
-import type { TemplateChromeRenderModel } from './templateEditorGeometry'
+import { buildTemplateChromeRenderModel, type TemplateChromeRenderModel } from './templateEditorGeometry'
 import { sharedTextMeasurementProvider, SHEET_TEXT_FONT_FAMILY } from './textMetrics'
 import { timelineMemoSegmentsForPage } from './timelineMemoGeometry'
 
@@ -16,7 +16,7 @@ const normalize = (r: Rect, s: Size) => ({ x: r.x / s.widthPx, y: r.y / s.height
 
 /** Measure the same lines, projected pen paths and memo panels that are printed. All
  * collision tests use page pixels and include a small clearance outside the quiet zone. */
-function occupiedMemoRects(context: SheetRenderModelContext, project: CutProject, page: SheetPage, body: Rect) {
+function occupiedMemoRects(context: SheetRenderModelContext, project: CutProject, page: SheetPage, body: Rect, fields?: TemplateChromeRenderModel['formFields']) {
   const size = context.pageSize, occupied: Rect[] = []
   const add = (x: number, y: number, w: number, h: number) => {
     const rect = { x: x - 3, y: y - 3, w: w + 6, h: h + 6 }
@@ -24,7 +24,8 @@ function occupiedMemoRects(context: SheetRenderModelContext, project: CutProject
   }
   const width = (line: string, sizePx: number, weight: number) =>
     sharedTextMeasurementProvider.measure(line, { family: SHEET_TEXT_FONT_FAMILY, sizePx, weight }).widthPx
-  for (const item of metadataTextRenderItemsForPage(context, page)) {
+  for (const item of metadataTextRenderItemsForPage(context, page, undefined, fields)) {
+    if (fields && item.overflow && item.regionId.startsWith('digital_memo_area:')) return [body]
     for (const [i, line] of item.lines.entries()) {
       if (!line.trim()) continue
       const w = width(line, item.fontSizePx, item.fontWeight), h = item.fontSizePx * 1.15
@@ -79,15 +80,73 @@ function freeCorner(body: Rect, modules: number, occupied: Rect[], pitch: number
   }
 }
 
+// An editor page projects the same geometry for the GPU, SVG, hit targets and export.
+const ordinaryPaths = new Map<string, string>()
 function renderQr(candidate: SheetQrCandidate, area: Rect, size: Size, base: SheetTemplateBranding): SheetTemplateBranding {
   const unit = area.w / candidate.modules
   const edge = (i: number) => Math.round(i * unit)
   const number = (n: number) => Number(n.toFixed(9))
+  const key = [candidate.digits, candidate.level, area.x, area.y, area.w, size.widthPx, size.heightPx].join('/')
+  const cached = ordinaryPaths.get(key)
+  if (cached) return { ...base, url: SHEET_LINK_PREFIX + candidate.digits, qrRect: normalize(area, size), qrPath: cached }
   const path = sheetQrRuns(candidate).map(run => {
     const x = edge(run.x), y = edge(run.y), w = number((edge(run.x + run.width) - x) / size.widthPx), h = number((edge(run.y + 1) - y) / size.heightPx)
     return 'M' + number((area.x + x) / size.widthPx) + ' ' + number((area.y + y) / size.heightPx) + 'h' + w + 'v' + h + 'h' + (-w) + 'z'
   }).join('')
+  if (ordinaryPaths.size >= 8) ordinaryPaths.delete(ordinaryPaths.keys().next().value!)
+  ordinaryPaths.set(key, path)
   return { ...base, url: SHEET_LINK_PREFIX + candidate.digits, qrRect: normalize(area, size), qrPath: path }
+}
+
+const imagePathCache = new WeakMap<Uint8Array, { key: string; path: string }>()
+function imagePath(packed: Uint8Array, left: number, top: number, size: Size) {
+  const key = [left, top, size.widthPx, size.heightPx].join('/')
+  const cached = imagePathCache.get(packed)
+  if (cached?.key === key) return cached.path
+  const x = Array.from({ length: SHEET_IMAGE_SIDE }, (_, i) => Number(((left + i) / size.widthPx).toFixed(9)))
+  const y = Array.from({ length: SHEET_IMAGE_SIDE }, (_, i) => Number(((top + i) / size.heightPx).toFixed(9)))
+  const w = x.map((_, i) => Number((i / size.widthPx).toFixed(9))), h = Number((1 / size.heightPx).toFixed(9))
+  const path = sheetImageRuns(packed).map(run => `M${x[run.x]} ${y[run.y]}h${w[run.width]}v${h}h-${w[run.width]}z`).join('')
+  imagePathCache.set(packed, { key, path })
+  return path
+}
+
+function expandedChrome(chrome: TemplateChromeRenderModel, context: SheetRenderModelContext, project: CutProject, page: SheetPage, packed: Uint8Array, warning?: string) {
+  const { template, pageSize: size } = context, digital = template.layoutMode === 'infinite-digital'
+  const id = digital ? 'digital_memo_area' : 'top_count_table_area'
+  const region = template.regions.find(r => r.regionId === id)
+  if (!region) return
+  const rect = resolveSheetTemplateRegionRect(template, region, context.displayDurationFrames, {
+    paperTracks: context.paperTracks, timelineLanes: context.timelineLanes, layoutOverrides: project.sheetView.layoutOverrides,
+  })
+  const area = px(rect, size)
+  if (Math.round(area.h) < SHEET_IMAGE_SIDE || Math.round(area.w) < SHEET_IMAGE_SIDE) return
+  if (digital) { area.x += area.w - SHEET_IMAGE_SIDE; area.w = SHEET_IMAGE_SIDE }
+  const white = normalize(area, size)
+  const trim = (r: Rect) => ({ ...r, w: Math.max(0, Math.min(r.w, white.x - r.x - 6 / size.widthPx)) })
+  const belongs = (item: { key: string }) => item.key.startsWith(id + ':')
+  const fields = digital ? chrome.formFields.map(f => belongs(f) ? { ...f, rect: trim(f.rect) } : f)
+    : chrome.formFields.filter(f => !belongs(f))
+  // Preserve hand-drawn instructions. Form counts remain in the project/packet.
+  if (occupiedMemoRects(context, project, page, area, fields).some(r => intersects(r, area))) return
+  const boxes = digital ? chrome.formBoxes.map(b => belongs(b) ? { ...b, rect: trim(b.rect) } : b)
+    : chrome.formBoxes.filter(b => !belongs(b))
+  const left = Math.round(area.x + (area.w - SHEET_IMAGE_SIDE) / 2), top = Math.round(area.y + (area.h - SHEET_IMAGE_SIDE) / 2)
+  const labels = digital ? chrome.formLabels.map(label => {
+    if (!belongs(label)) return label
+    const rect = trim(label.rect), delta = label.rect.w - rect.w
+    return { ...label, rect, x: label.x - (label.textAnchor === 'end' ? delta : label.textAnchor === 'middle' ? delta / 2 : 0) }
+  }) : chrome.formLabels.filter(label => !belongs(label))
+  const targets = digital ? chrome.formAnnotationTargets.map(t => belongs(t) ? { ...t, rect: trim(t.rect) } : t)
+    : chrome.formAnnotationTargets.filter(t => !belongs(t))
+  return { ...chrome, formBoxes: boxes, formFields: fields, formLabels: labels, formAnnotationTargets: targets,
+    branding: { ...chrome.branding!, url: SHEET_IMAGE_URL, qrRect: white, qrPath: imagePath(packed, left, top, size), warning } }
+}
+
+export function projectSheetChrome(context: SheetRenderModelContext, project: CutProject, page: SheetPage) {
+  const chrome = buildTemplateChromeRenderModel(context.template, context.paperTracks, context.displayDurationFrames,
+    { timelineLanes: context.timelineLanes, layoutOverrides: project.sheetView.layoutOverrides })
+  return withProjectSheetQr(chrome, context, project, page)
 }
 
 export function withProjectSheetQr(chrome: TemplateChromeRenderModel, context: SheetRenderModelContext, project: CutProject, page: SheetPage): TemplateChromeRenderModel {
@@ -100,7 +159,18 @@ export function withProjectSheetQr(chrome: TemplateChromeRenderModel, context: S
   const scan = sourceId && project.sheetView.sources.some(s => s.sourceId === sourceId && s.kind === 'sheet-scan')
   const scope = context.cutGroup?.activeCutId
   const missing = (mask: number | 'all') => sheetQrMissingItems(project, context.template, page, context.pages.length, mask, scope).join('、')
+  const tryImage = (omitted?: number) => {
+    if (scan) return
+    const payload = richerSheetImage(project, context.template, page, context.pages.length, scope ?? '', omitted)
+    if (!payload) return
+    const items = payload.omitted && missing(payload.omitted)
+    return expandedChrome(chrome, context, project, page, payload.packed, items ? 'このページの復元欄では' + items + 'を省略しました。' : undefined)
+  }
   const place = (candidate: SheetQrCandidate, area: Rect) => {
+    if (candidate.omitted) {
+      const expanded = tryImage(candidate.omitted)
+      if (expanded) return expanded
+    }
     const branding = renderQr(candidate, area, size, base)
     const items = candidate.omitted && missing(candidate.omitted)
     if (items) branding.warning = 'このページのQRでは' + items + 'を省略しました。'
@@ -134,5 +204,5 @@ export function withProjectSheetQr(chrome: TemplateChromeRenderModel, context: S
     }
   }
   const reason = hadCandidate ? '復元用QRを置く空きがありません。' : '復元情報がQRの容量を超えています。'
-  return { ...chrome, branding: { ...base, warning: reason + 'このQRはブラウザ版を開きます。' + missing('all') + 'は復元できません。' } }
+  return tryImage() ?? { ...chrome, branding: { ...base, warning: reason + 'このQRはブラウザ版を開きます。' + missing('all') + 'は復元できません。' } }
 }

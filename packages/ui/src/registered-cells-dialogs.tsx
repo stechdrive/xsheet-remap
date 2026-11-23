@@ -11,6 +11,7 @@ import { type TimelineFrameEditScope } from './timingEditing'
 import { Tooltip, TooltipTarget } from './Tooltip'
 import { FrameOperationDialogState, FrameOperationSubmit, errorMessage, formatFramePosition } from './app-foundation'
 import { defaultNameNormalizationTarget, nameNormalizationOptionsForTarget, nameNormalizationTargetOptions, type NameNormalizationTarget } from './registered-cells-model'
+import { projectSheetChrome } from './projectSheetQr'
 import { createSheetRenderModelContext, metadataTextRenderItemsForPage, type SheetRenderCutGroupContext } from './sheetRenderModel'
 
 export function FrameOperationDialog({
@@ -305,7 +306,7 @@ export function SheetImageExportDialog({
   const hasTemplateImage = Boolean(template.defaultUnderlay) && template.defaultUnderlayUsage !== 'reference-only'
   const overflowingFields = useMemo(() => {
     const context = createSheetRenderModelContext(project, template, { cutGroup })
-    return context.pages.flatMap(page => metadataTextRenderItemsForPage(context, page))
+    return context.pages.flatMap(page => metadataTextRenderItemsForPage(context, page, undefined, projectSheetChrome(context, project, page).formFields))
       .filter(item => item.overflow)
   }, [project, template, cutGroup])
   const [options, setOptions] = useState(() => normalizeSheetImageExportDialogOptions(initialOptions, hasPaper, hasTemplateImage))

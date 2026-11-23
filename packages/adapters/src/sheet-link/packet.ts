@@ -1,5 +1,6 @@
 import { digitalStandardSheetTemplate, standardA3SheetTemplate, type CameraInstructionPoint } from '@xsheet-remap/core'
-import { bytesFromDigits, digitsFromBytes, invalid, MAX_FRAMES, MAX_LINK_BYTES, MAX_LINK_EVENTS, MAX_RECORD_BYTES, packLink, Reader, SHEET_LINK_PREFIX, unpackLink, Writer } from './bytes'
+import { bytesFromDigits, checkedPacketBody, checksum, digitsFromBytes, invalid, MAX_FRAMES, MAX_LINK_BYTES, MAX_LINK_EVENTS, MAX_RECORD_BYTES, packLink, Reader, Writer } from './bytes'
+import { SHEET_LINK_PREFIX } from './format'
 import type { LinkColumn, LinkCue, SheetLinkPage, TextField } from './model'
 import { readPoints, writePoints } from './timing'
 import { readStackGuides, writeStackGuides } from './stackGuides'
@@ -16,16 +17,7 @@ export const MAX_LINK_PAGES = 1024
 const trackName = (i: number) => String.fromCharCode(65 + i)
 const safeKey = (key: string) => key !== '__proto__' && key !== 'constructor' && key !== 'prototype'
 
-function checksum(bytes: Uint8Array) {
-  let value = 0xffff
-  for (const byte of bytes) {
-    value ^= byte << 8
-    for (let i = 0; i < 8; i++) value = (value << 1 ^ (value & 0x8000 ? 0x1021 : 0)) & 0xffff
-  }
-  return value
-}
-
-export function encodeSheetLink(packet: SheetLinkPage): string | undefined {
+export function encodeSheetPacket(packet: SheetLinkPage): Uint8Array | undefined {
   const s = packet.sheet, out = new Writer()
   if (!s.names.length || s.names.length > MAX_TRACKS || packet.pages > MAX_LINK_PAGES ||
     s.cues.length > 4096 || s.fields.length > 8192 ||
@@ -92,13 +84,20 @@ export function encodeSheetLink(packet: SheetLinkPage): string | undefined {
   if (raw.length > MAX_RECORD_BYTES - 2) return
   const crc = checksum(raw)
   out.append([crc >> 8, crc & 255])
-  const packed = packLink(out.finish())
-  if (packed.length <= MAX_LINK_BYTES) return digitsFromBytes(packed)
+  return packLink(out.finish())
+}
+
+export function encodeSheetLink(packet: SheetLinkPage): string | undefined {
+  const packed = encodeSheetPacket(packet)
+  if (packed && packed.length <= MAX_LINK_BYTES) return digitsFromBytes(packed)
 }
 
 export function decodeSheetLink(digits: string): SheetLinkPage {
-  const checked = unpackLink(bytesFromDigits(digits)), raw = checked.subarray(0, -2)
-  if (checked.length < 12 || checksum(raw) !== (checked.at(-2)! << 8 | checked.at(-1)!)) invalid()
+  return decodeSheetPacket(bytesFromDigits(digits))
+}
+
+export function decodeSheetPacket(bytes: Uint8Array): SheetLinkPage {
+  const raw = checkedPacketBody(bytes)
   const r = new Reader(raw), group = r.take(8), flags = r.uint(255)
   const omitted = ((flags >> 2) & 3) | ((flags >> 3) & ~3)
   const title = r.text(), episode = r.text(), scene = r.text(), cut = r.text()

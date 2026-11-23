@@ -387,6 +387,7 @@ export function AppNavigationMenu({
   onSelect,
   onLoadProject,
   onOpenProject,
+  onRecoverSheetImage,
   onOpenClip,
   onLoadXdts,
   onLoadClip,
@@ -414,6 +415,7 @@ export function AppNavigationMenu({
   onSelect: (panel: Panel) => void
   onLoadProject: (files: FileList | null) => void
   onOpenProject: () => void
+  onRecoverSheetImage?: () => void
   onOpenClip: () => void
   onLoadXdts: (files: FileList | null) => void
   onLoadClip?: (files: FileList | null) => void
@@ -460,6 +462,7 @@ export function AppNavigationMenu({
           <Tooltip label={`${uiText.actions.loadProjectTitle}（Ctrl+O）`}>
             <DocumentFileButton label={uiText.actions.loadProject} accept={XSR_PROJECT_FILE_ACCEPT} onOpen={onOpenProject} onLoad={onLoadProject} className="appNavMenuItem" shortcut="Control+O Meta+O" />
           </Tooltip>
+          {onRecoverSheetImage && <button type="button" className="appNavMenuItem" onClick={onRecoverSheetImage}>シート画像から復元…</button>}
           <Tooltip label={`${uiText.actions.saveProjectTitle}（Ctrl+S）`}>
             <button type="button" className="appNavMenuItem" onClick={onSaveProject} aria-keyshortcuts="Control+S Meta+S">{uiText.actions.saveProject}</button>
           </Tooltip>

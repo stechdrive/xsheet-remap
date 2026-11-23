@@ -1,11 +1,19 @@
 import qrcode from 'qrcode-generator'
 import type { CutProject, SheetPage, SheetTemplate } from '@xsheet-remap/core'
 import { collectLinkSheet, selectLinkPage, type LinkSheet, type SheetLinkPage } from './model'
-import { encodeSheetLink, SHEET_LINK_PREFIX } from './packet'
+import { encodeSheetPacket, SHEET_LINK_PREFIX } from './packet'
+import { digitsFromBytes, MAX_LINK_BYTES } from './bytes'
+import { MAX_IMAGE_PACKET_BYTES } from './format'
 import { fullCueMasks, limitLinkPage, omittedItemNames, reducedCueMasks } from './retention'
 
-export { openSheetLink, readBrowserSheetLink, type OpenedSheetLink } from './restore'
+export { openSheetLink, openImageSheetPackets, readBrowserSheetLink, type OpenedSheetLink } from './restore'
+export { SHEET_IMAGE_URL, SHEET_IMAGE_SIDE } from './format'
+export { sheetImageRuns } from './image-symbol'
 export { SHEET_LINK_PREFIX }
+
+export function createSheetImageRecoveryWorker(): Worker {
+  return new Worker(new URL('./sheetRecovery.worker.ts', import.meta.url), { type: 'module' })
+}
 
 // QR Model 2 data codewords by correction level, versions 1 through 40.
 const codewords = {
@@ -28,7 +36,7 @@ function moduleCount(length: number, level: CorrectionLevel) {
 interface QrPage {
   local: SheetLinkPage
   packets: SheetLinkPage[]
-  tiers: Map<number, (SheetQrPayload & { hasDialogue: boolean })[]>
+  tiers: Map<number, { packed: Uint8Array; digits?: string; whole: boolean; omitted: number; hasDialogue: boolean }[]>
   attempted: Set<string>
 }
 const sheets = new WeakMap<CutProject, { template: SheetTemplate; scope: string; sheet: LinkSheet; pages: Map<string, QrPage> }>()
@@ -64,11 +72,11 @@ function payloadsForMask(cached: QrPage, mask: number) {
     const key = Number(packet.whole) + '/' + packet.omitted
     if (cached.attempted.has(key)) continue
     cached.attempted.add(key)
-    let digits: string | undefined
-    try { digits = encodeSheetLink(packet) } catch { continue }
-    if (digits) {
+    let packed: Uint8Array | undefined
+    try { packed = encodeSheetPacket(packet) } catch { continue }
+    if (packed && packed.length <= MAX_IMAGE_PACKET_BYTES) {
       const hasDialogue = packet.sheet.cues.some(cue => cue.role === 'sound' && cue.text)
-      payloads.push({ digits, whole: packet.whole, omitted: packet.omitted, hasDialogue })
+      payloads.push({ packed, digits: packed.length <= MAX_LINK_BYTES ? digitsFromBytes(packed) : undefined, whole: packet.whole, omitted: packet.omitted, hasDialogue })
     }
   }
   cached.tiers.set(mask, payloads)
@@ -76,8 +84,9 @@ function payloadsForMask(cached: QrPage, mask: number) {
 }
 
 const attempts = [
-  { level: 'M', masks: fullCueMasks },
-  { level: 'L', masks: fullCueMasks },
+  ...fullCueMasks.flatMap(mask => [
+    { level: 'M' as const, masks: [mask] }, { level: 'L' as const, masks: [mask] },
+  ]),
   { level: 'M', masks: reducedCueMasks },
 ] as const
 
@@ -86,12 +95,26 @@ export function* sheetQrCandidates(project: CutProject, template: SheetTemplate,
   for (const { level, masks } of attempts) for (const mask of masks) {
     const candidates: SheetQrCandidate[] = []
     for (const { digits, whole, omitted, hasDialogue } of payloadsForMask(cached, mask)) {
-      if (level === 'L' && !hasDialogue) continue
+      if (!digits || level === 'L' && !hasDialogue) continue
       const modules = moduleCount(digits.length, level)
       if (modules) candidates.push({ digits, whole, omitted, modules, level })
     }
     if (candidates.length) yield candidates
   }
+}
+
+const retentionOrder = [...fullCueMasks, ...reducedCueMasks]
+
+/** Apply the same priorities even when retaining dialogue costs lower-priority memo text. */
+export function richerSheetImage(project: CutProject, template: SheetTemplate, page: SheetPage, count: number, scope: string, normalOmissions?: number) {
+  const cached = qrPage(project, template, page, count, scope)
+  const cutoff = normalOmissions === undefined ? retentionOrder.length : retentionOrder.indexOf(normalOmissions)
+  for (const mask of retentionOrder) {
+    for (const payload of payloadsForMask(cached, mask)) {
+      if (retentionOrder.indexOf(payload.omitted) < cutoff) return payload
+    }
+  }
+  return undefined
 }
 
 export function sheetQrRuns(candidate: SheetQrCandidate) {

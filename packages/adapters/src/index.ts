@@ -5,6 +5,8 @@ import { browserAssetDataUrl, retainBrowserFiles } from './browserFiles'
 
 export { isTauriHost, isTauriLikeWindow } from './environment'
 export * from './sheet-link'
+export { MAX_SCAN_PIXELS } from './sheet-link/format'
+export { sheetRasterDensity } from './sheetRasterDensity'
 export { documentFileKind, openNativeDocumentFile, readNativeDocumentFile, type DocumentFileSource, type DocumentFileKind } from './documentFiles'
 export { generateClipFile, inspectClipFile, readClipFile } from './clip/runtime'
 export type { ClipWriteOptions, ClipWriteResult } from './clip/writer'

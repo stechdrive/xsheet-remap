@@ -17,6 +17,7 @@ const RUNTIME_PATH_PATTERNS = [
   /\.onnx$/i,
   /(?:^|\/)opencv-[^/]+\.js$/i,
   /^assets\/psd-text-[A-Za-z0-9_-]+\.js$/,
+  /^assets\/sheetRecovery\.worker-[A-Za-z0-9_-]+\.js$/,
   /^assets\/clip-preview\.worker-[A-Za-z0-9_-]+\.js$/,
   /^assets\/clip-document\.worker-[A-Za-z0-9_-]+\.js$/,
   /^assets\/license-data-[A-Za-z0-9_-]+\.js$/,

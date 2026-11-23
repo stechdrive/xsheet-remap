@@ -25,6 +25,7 @@ import { TimingExportDialog } from './TimingExportDialog'
 import { ClipExportDialog } from './ClipExportDialog'
 import { ClipImportDialog } from './ClipImportDialog'
 import { ClipCorrespondenceDialog } from './ClipCorrespondenceDialog'
+import { SheetImageRecoveryDialog } from './SheetImageRecoveryDialog'
 import { ClipImageDropDialog } from './ClipImageDropDialog'
 import { SoundCueDialog } from './SoundCueDialog'
 import { CameraCueDialog } from './CameraCueDialog'
@@ -91,6 +92,16 @@ export function AppShellView({ controller }: { controller: AppController }) {
   const [templateHistoryControls, setTemplateHistoryControls] = useState<TemplateHistoryControls | null>(null)
   const correctedSheetImageExportInFlight = useRef(false)
   const [clipCorrespondenceOpen, setClipCorrespondenceOpen] = useState(false)
+  const [imageRecoveryOpen, setImageRecoveryOpen] = useState(() => appKind === 'remap' && window.location.hash === '#scan=1')
+  useEffect(() => {
+    const onScan = () => { if (appKind === 'remap' && window.location.hash === '#scan=1') setImageRecoveryOpen(true) }
+    window.addEventListener('hashchange', onScan)
+    return () => window.removeEventListener('hashchange', onScan)
+  }, [appKind])
+  function closeImageRecovery() {
+    setImageRecoveryOpen(false)
+    if (window.location.hash === '#scan=1') window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+  }
   const [paperTranscriptionStarted, setPaperTranscriptionStarted] = useState(false)
   const [paperTranscriptionOpen, setPaperTranscriptionOpen] = useState(false)
   const paperTranscriptionScope = `${projectDocumentSnapshot.activeCutId}:${activeSheetRevision.revisionId}`
@@ -242,7 +253,7 @@ export function AppShellView({ controller }: { controller: AppController }) {
   ) : null
 
   return (
-    <div className="appShell" onContextMenu={event => event.preventDefault()} onDropCapture={handleDocumentDrop}
+    <div className="appShell" onContextMenu={event => event.preventDefault()} onDropCapture={imageRecoveryOpen ? undefined : handleDocumentDrop}
       onDragOverCapture={event => { if (Array.from(event.dataTransfer.types ?? []).includes('Files')) event.preventDefault() }}>
       <input hidden type="file" ref={projectInputRef} accept={XSR_PROJECT_FILE_ACCEPT} aria-label="ショートカットからXSRを開く" onChange={event => { handleLoadProject(event.currentTarget.files); event.currentTarget.value = '' }} />
       <header className={`topBar ${appKind === 'remap' && panel === 'sheet' ? 'remapTopBar' : ''}`}>
@@ -255,6 +266,7 @@ export function AppShellView({ controller }: { controller: AppController }) {
             onSelect={switchPanel}
             onLoadProject={files => void handleLoadProject(files)}
             onOpenProject={handleOpenProject}
+            onRecoverSheetImage={appKind === 'remap' && panel !== 'template' ? () => setImageRecoveryOpen(true) : undefined}
             onOpenClip={handleOpenClip}
             onLoadXdts={files => void handleLoadXdts(files)}
             onLoadClip={handleLoadClip}
@@ -584,6 +596,7 @@ export function AppShellView({ controller }: { controller: AppController }) {
         <RemapHelpDialog appName={appProfile.appName} initialTopic={panel === 'template' ? 'template' : workMode} onClose={() => setAppHelpDialogOpen(false)} />
       )}
 
+      {imageRecoveryOpen && <SheetImageRecoveryDialog onClose={closeImageRecovery} onRecovered={controller.openRecoveredSheet} />}
       {timingExportDialog?.kind === 'clip' && <ClipExportDialog document={projectDocumentSnapshot} initialDirectory={initialDirectory} initialRole={timingExportDialog.timingSourceRole} onClose={() => setTimingExportDialog(null)} onSaved={message => setExportOperationNotice({ message })} onCanvasSaved={canvas => {
         if (project.clipDocument && !project.clipDocument.source && JSON.stringify(project.clipDocument.canvas) !== JSON.stringify(canvas)) runProjectCommand(current => ({ ...current, clipDocument: { ...current.clipDocument!, canvas } }))
       }} />}

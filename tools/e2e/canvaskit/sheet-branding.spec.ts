@@ -1,14 +1,18 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import jsQR from 'jsqr'
+import { readPsd } from 'ag-psd'
 import type { Download } from '@playwright/test'
 import { expect, test, type Page } from './fixtures'
 import { activateControl } from './input'
-import { createProjectDocumentFromCutProject, createProjectFromTemplate, digitalStandardSheetTemplate,
+import { activeCutProjectFromDocument, resolveSheetTemplateRegionRect, createProjectDocumentFromCutProject, createProjectFromTemplate, digitalStandardSheetTemplate,
   createRecognizedEvent, createStackGuideLabel, standardA3SheetTemplate, updateLogicalSheetSettings } from '../../../packages/core/src/index'
-import { encodeProjectArchive } from '../../../packages/adapters/src/projectArchive'
+import { decodeProjectFileBytes, encodeProjectArchive } from '../../../packages/adapters/src/projectArchive'
 import { buildTemplateChromeRenderModel } from '../../../packages/ui/src/templateEditorGeometry'
 import { APP_LINK_URL } from '../../../packages/ui/src/appLinkQr'
-import { SHEET_LINK_PREFIX, decodeSheetLink } from '../../../packages/adapters/src/sheet-link/packet'
+import { SHEET_IMAGE_URL } from '../../../packages/adapters/src/sheet-link/format'
+import { readSheetImage } from '../../../packages/adapters/src/sheet-link/read-image'
+import { parseTemplateImageMetadata } from '../../../packages/ui/src/templateImageMetadata'
+import { SHEET_LINK_PREFIX, decodeSheetLink, decodeSheetPacket } from '../../../packages/adapters/src/sheet-link/packet'
 import { waitForPaperPaint } from '../paper-paint-contract'
 import { channel, darkRowBands, readPng, type PixelRect, type Raster } from '../raster'
 
@@ -61,7 +65,12 @@ for (const kind of ['paper', 'digital'] as const) for (const custom of [false, t
     await activateControl(page, dialog.getByRole('button', { name: '保存', exact: true }))
     const file = info.outputPath('sheet.png')
     await (await pending).saveAs(file)
-    const image = await readPng(readFileSync(file))
+    const bytes = Uint8Array.from(readFileSync(file))
+    const metadata = parseTemplateImageMetadata(bytes.buffer)!
+    const expectedDpi = custom && kind === 'digital' ? 72 : 150
+    expect(metadata.ppiX).toBeCloseTo(expectedDpi, 1)
+    expect(metadata.ppiY).toBeCloseTo(expectedDpi, 1)
+    const image = await readPng(bytes)
     const rect = { x: qr.x * image.width, y: qr.y * image.height, width: qr.w * image.width, height: qr.h * image.height }
     const url = !custom || kind === 'paper' ? assertQr(image, rect, !custom) : undefined
     const name = model.branding!.name
@@ -218,7 +227,7 @@ for (const kind of ['full-dialogue', 'dialogue', 'url-only'] as const) {
   test(title, async ({ page }, info) => {
     const template = full ? standardA3SheetTemplate : digitalStandardSheetTemplate
     const project = updateLogicalSheetSettings(createProjectFromTemplate(template), { durationFrames: 48 })
-    const longText = Array.from({ length: full ? 1050 : 1800 }, (_, i) => String.fromCharCode(0x3400 + i * 7331 % 20011)).join('')
+    const longText = Array.from({ length: full ? 1050 : 3600 }, (_, i) => String.fromCharCode(0x3400 + i * 7331 % 20011)).join('')
     project.cut.title = kind === 'url-only' ? longText : '収録テスト'
     const lane = (role: 'sound' | 'camera') => project.logicalSheet.timelineSections.find(s => s.role === role)!.lanes![0]!.laneId
     project.timedRangeCues = [
@@ -290,6 +299,97 @@ for (const kind of ['full-dialogue', 'dialogue', 'url-only'] as const) {
       await expect(scanned.getByText(full ? /全1ページを復元しました。$/ : /全1ページを復元しました。.*セリフ本文/)).toBeVisible()
       if (full) await expect(scanned.getByRole('img', { name: /^ミカ / })).toHaveAttribute('data-paper-direct-model', 'active')
     } else await expect(scanned.getByLabel('画面切替', { exact: true })).toBeVisible()
+    await scanned.close()
+  })
+}
+
+for (const [kind, template] of [['paper', standardA3SheetTemplate], ['digital', digitalStandardSheetTemplate]] as const) {
+  test(`expanded sheet image restores full editable dialogue and records print density (${kind})`, async ({ page }, info) => {
+    const text = Array.from({ length: 1800 }, (_, i) => String.fromCharCode(0x3400 + i * 7331 % 20011)).join('')
+    let project = updateLogicalSheetSettings(createProjectFromTemplate(template), { durationFrames: 48 })
+    project.cut = { title: '画像復元テスト', episode: '01', scene: '03', cut: '007' }
+    project = createRecognizedEvent(project, 'B', 3, 'cell', 'B3').project
+    project = createStackGuideLabel(project, { label: 'BOOK-1', gapIndex: 1, displayRole: 'cell' }).project
+    const lane = (role: 'sound' | 'camera') => project.logicalSheet.timelineSections.find(s => s.role === role)!.lanes![0]!.laneId
+    project.timedRangeCues = [
+      { cueId: 's', role: 'sound', laneId: lane('sound'), frameStart: 3, frameEnd: 28, label: 'ミカ', text },
+      { cueId: 'c', role: 'camera', laneId: lane('camera'), frameStart: 4, frameEnd: 16, label: '寄り', text: 'ゆっくり' },
+    ]
+    const data = await encodeProjectArchive(createProjectDocumentFromCutProject(project, { sheetTemplate: template }))
+    writeFileSync(info.outputPath(kind + '.xsr'), data)
+    await page.goto('./')
+    await activateControl(page, page.getByLabel('画面切替', { exact: true }))
+    await page.getByRole('button', { name: 'プロジェクトを開く…', exact: true }).setInputFiles(info.outputPath(kind + '.xsr'))
+    await expect(page.getByRole('img', { name: /^ミカ / }).first()).toBeAttached()
+    await expect(page.getByRole('button', { name: 'QRの復元情報を確認' })).toHaveCount(0)
+    for (const format of ['PNG', 'JPG', 'PSD'] as const) {
+      await activateControl(page, page.getByLabel('画面切替', { exact: true }))
+      await activateControl(page, page.getByRole('button', { name: '書き出し ›', exact: true }))
+      await activateControl(page, page.getByRole('button', { name: `タイムシート画像を${format}形式で書き出す`, exact: true }))
+      const filename = info.outputPath(kind + '.' + format.toLowerCase())
+      const pending = page.waitForEvent('download')
+      await activateControl(page, page.getByRole('dialog', { name: '画像書き出し' }).getByRole('button', { name: '保存', exact: true }))
+      await (await pending).saveAs(filename)
+      const bytes = Uint8Array.from(readFileSync(filename))
+      if (format === 'PSD') {
+        const psd = readPsd(bytes, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
+        expect(psd.imageResources?.resolutionInfo).toMatchObject({ horizontalResolution: 150, verticalResolution: 150 })
+        continue
+      }
+      const metadata = parseTemplateImageMetadata(bytes.buffer)!
+      expect(metadata.ppiX).toBeCloseTo(150, 1)
+      expect(metadata.ppiY).toBeCloseTo(150, 1)
+      const raster = await readPng(bytes)
+      const native = { width: raster.width, height: raster.height, data: new Uint8ClampedArray(raster.data) }
+      const packet = readSheetImage(native)
+      expect(packet.length).toBeGreaterThan(2886)
+      expect(decodeSheetPacket(packet).sheet.cues[0]?.text).toBe(text)
+      if (format === 'PNG') {
+        const region = template.regions.find(r => r.regionId === (kind === 'paper' ? 'top_count_table_area' : 'digital_memo_area'))!
+        const area = resolveSheetTemplateRegionRect(template, region, 48)
+        const right = Math.round((area.x + area.w) * raster.width)
+        const x0 = kind === 'paper' ? Math.round((area.x + area.w / 2) * raster.width - 150) : right - 300
+        const y0 = Math.round((area.y + area.h / 2) * raster.height - 150)
+        const center = new Uint8ClampedArray(100 * 100 * 4)
+        for (let y = 0; y < 100; y++) {
+          const offset = ((y0 + 100 + y) * raster.width + x0 + 100) * 4
+          center.set(native.data.subarray(offset, offset + 400), y * 400)
+        }
+        expect(jsQR(center, 100, 100)?.data).toBe(SHEET_IMAGE_URL)
+      }
+    }
+    const scanned = await page.context().newPage()
+    await scanned.goto(kind === 'paper' ? './' + new URL(SHEET_IMAGE_URL).hash : './')
+    if (kind === 'digital') {
+      await activateControl(scanned, scanned.getByLabel('画面切替', { exact: true }))
+      await activateControl(scanned, scanned.getByRole('button', { name: 'プロジェクト ›', exact: true }))
+      await activateControl(scanned, scanned.getByRole('button', { name: 'シート画像から復元…', exact: true }))
+    }
+    const dialog = scanned.getByRole('dialog', { name: 'シート画像から復元' })
+    await expect(dialog).toBeVisible()
+    if (kind === 'paper') await dialog.getByLabel('復元するシート画像').setInputFiles(info.outputPath('paper.png'))
+    else {
+      await dialog.evaluate((el, base64) => {
+        const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
+        const dataTransfer = new DataTransfer()
+        dataTransfer.items.add(new File([bytes], 'scan.png', { type: 'image/png' }))
+        el.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+      }, readFileSync(info.outputPath('digital.png')).toString('base64'))
+    }
+    await expect(scanned.getByText(/全1ページを復元しました。$/)).toBeVisible({ timeout: 20000 })
+    await expect(dialog).toHaveCount(0)
+    await expect(scanned.getByRole('img', { name: /^ミカ / }).first()).toBeAttached()
+    await activateControl(scanned, scanned.getByLabel('画面切替', { exact: true }))
+    await activateControl(scanned, scanned.getByRole('button', { name: 'プロジェクト ›', exact: true }))
+    const saved = scanned.waitForEvent('download')
+    await activateControl(scanned, scanned.getByRole('button', { name: '名前を付けて保存…', exact: true }))
+    const savedPath = info.outputPath('restored.xsr')
+    await (await saved).saveAs(savedPath)
+    const reopened = activeCutProjectFromDocument((await decodeProjectFileBytes(readFileSync(savedPath))).document)
+    expect(reopened.cut).toMatchObject(project.cut)
+    expect(reopened.timedRangeCues.map(c => [c.label, c.text])).toEqual([['ミカ', text], ['寄り', 'ゆっくり']])
+    expect(reopened.stackGuideLabels.map(g => g.label)).toContain('BOOK-1')
+    expect(reopened.logicalSheet.keys.some(k => k.displayLabel === 'B3')).toBe(true)
     await scanned.close()
   })
 }

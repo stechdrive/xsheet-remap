@@ -1,18 +1,26 @@
 {
   "name": "@xsheet-remap/adapters",
-  "version": "0.1.882",
+  "version": "0.1.883",
   "private": true,
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "imports": {
+    "#sheet-barcodes": {
+      "browser": "./src/sheet-link/browser-barcodes.ts",
+      "default": "@zxing/library"
+    }
+  },
   "scripts": {
     "build": "tsc -b"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
     "@xsheet-remap/core": "*",
+    "@zxing/library": "0.23.0",
     "celcodec": "file:../../vendor/celcodec-0.8.17-81ed49816588.tgz",
     "fflate": "^0.8.3",
+    "jsqr": "1.4.0",
     "qrcode-generator": "2.0.4",
     "sql.js": "1.15.1"
   },

@@ -2,9 +2,10 @@ import {
   createProjectFromTrackLabels, createSheetPages, digitalStandardSheetTemplate, standardA3SheetTemplate,
   timingSpecialMarkerKeyId, withSheetTemplatePaperTracks, type CutProject, type SheetTemplate,
 } from '@xsheet-remap/core'
-import { invalid, MAX_LINK_DIGITS, MAX_LINK_EVENTS } from './bytes'
+import { bytesFromDigits, digitsFromBytes, invalid, MAX_IMAGE_DIGITS, MAX_LINK_EVENTS } from './bytes'
+import { MAX_IMAGE_PACKET_BYTES } from './format'
 import type { LinkCue, SheetLinkPage } from './model'
-import { decodeSheetLink } from './packet'
+import { decodeSheetLink, decodeSheetPacket } from './packet'
 import { restoreTextNote } from './textNotes'
 import { omittedPart } from './retention'
 
@@ -118,7 +119,7 @@ export function restoreSheetLink(current: SheetLinkPage, others: SheetLinkPage[]
   sheet.events.sort((a, b) => a.frame - b.frame)
   const done = all || seenPages.size === pages.length
   const progress = done ? '全' + pages.length + 'ページを復元しました。' :
-    '全' + pages.length + 'ページ中' + seenPages.size + 'ページを復元しました。残りのシートのQRも同じブラウザで読み取ってください。'
+    '全' + pages.length + 'ページ中' + seenPages.size + 'ページを復元しました。残りのページも同じブラウザで読み取ってください。'
   const mask = [...missingByPage.values()].reduce((a, b) => a | b, 0)
   const missing = [mask & omittedPart.sound && 'SOUND', mask & omittedPart.camera && 'CAMERA',
     [...cues.values()].some(c => c.textOmitted) && 'セリフ本文', mask & omittedPart.fields && 'MEMOなどの補足文字'].filter(Boolean).join('、')
@@ -132,55 +133,81 @@ export function readBrowserSheetLink(hash: string): OpenedSheetLink {
   return openSheetLink(hash, storage)
 }
 
-export function openSheetLink(hash: string, storage?: Pick<Storage, 'getItem' | 'setItem'>): OpenedSheetLink {
+type PageStorage = Pick<Storage, 'getItem' | 'setItem'>
+
+export function openSheetLink(hash: string, storage?: PageStorage): OpenedSheetLink {
   try {
     if (!hash.startsWith('#s=')) invalid()
-    const digits = hash.slice(3), current = decodeSheetLink(digits)
-    const id = Array.from(current.sheet.group, b => b.toString(16).padStart(2, '0')).join('')
-    const prefix = 'xsheet-remap:qr:1:' + id + ':', others: SheetLinkPage[] = []
-    const samePage: { digits: string; packet: SheetLinkPage }[] = []
-    let saved = true, tooLarge = false, digitsRead = digits.length, eventsRead = 0
-    if (current.pages > 1 && !(current.whole && !current.omitted)) {
-      const identity = header(current)
-      scan: for (let i = 1; i <= current.pages; i++) {
-        try {
-          const data = storage?.getItem(prefix + i)
-          if (!data || data.length > 24 * (MAX_LINK_DIGITS + 1)) continue
-          for (const entry of data.split('.', 25)) {
-            if (entry === digits || entry.length > MAX_LINK_DIGITS) continue
-            digitsRead += entry.length
-            if (digitsRead > 2_000_000) {
+    const digits = hash.slice(3)
+    return openCachedPage(decodeSheetLink(digits), digits, storage)
+  } catch { return { error: true, message: 'シートQRを復元できませんでした。印刷されたQRをもう一度読み取ってください。' } }
+}
+
+export function openImageSheetPackets(packets: Uint8Array[], storage?: PageStorage): OpenedSheetLink {
+  if (!packets.length || packets.length > 32) invalid()
+  const pending = new Map<string, string>()
+  const batch: PageStorage = { getItem: key => pending.get(key) ?? storage?.getItem(key) ?? null, setItem: (key, value) => { pending.set(key, value) } }
+  let identity: string | undefined, result: OpenedSheetLink | undefined
+  for (const bytes of packets) {
+    if (bytes.length > MAX_IMAGE_PACKET_BYTES) invalid()
+    const packet = decodeSheetPacket(bytes), id = header(packet)
+    if (identity && identity !== id) throw new Error('異なるカットまたは更新前後のシートが混在しています。同じ版の画像を選んでください。')
+    identity = id
+    result = openCachedPage(packet, digitsFromBytes(bytes), batch)
+  }
+  if (!result) return invalid()
+  try {
+    if (!storage && pending.size) throw new Error()
+    for (const [key, value] of pending) storage?.setItem(key, value)
+  } catch { result.message += ' 読み取り済みページをこのブラウザに記憶できません。' }
+  return result
+}
+
+function openCachedPage(current: SheetLinkPage, digits: string, storage?: PageStorage): OpenedSheetLink {
+  const id = Array.from(current.sheet.group, b => b.toString(16).padStart(2, '0')).join('')
+  const prefix = 'xsheet-remap:qr:1:' + id + ':', others: SheetLinkPage[] = []
+  const samePage: { digits: string; packet: SheetLinkPage }[] = []
+  let saved = true, tooLarge = false, digitsRead = digits.length, eventsRead = 0
+  if (current.pages > 1 && !(current.whole && !current.omitted)) {
+    const identity = header(current)
+    scan: for (let i = 1; i <= current.pages; i++) {
+      try {
+        const data = storage?.getItem(prefix + i)
+        if (!data || data.length > 24 * (MAX_IMAGE_DIGITS + 1)) continue
+        for (const entry of data.split('.', 25)) {
+          if (entry === digits || entry.length > MAX_IMAGE_DIGITS) continue
+          digitsRead += entry.length
+          if (digitsRead > 2_000_000) {
+            tooLarge = true
+            break scan
+          }
+          const part = decodeSheetPacket(bytesFromDigits(entry, MAX_IMAGE_PACKET_BYTES))
+          if (part.page === i && header(part) === identity) {
+            eventsRead += part.sheet.columns.reduce((n, c) => n + c.points.length + c.marks.length,
+              part.sheet.guides.length + part.sheet.cues.length + part.sheet.fields.length)
+            if (eventsRead > MAX_LINK_EVENTS * 2) {
               tooLarge = true
               break scan
             }
-            const part = decodeSheetLink(entry)
-            if (part.page === i && header(part) === identity) {
-              eventsRead += part.sheet.columns.reduce((n, c) => n + c.points.length + c.marks.length,
-                part.sheet.guides.length + part.sheet.cues.length + part.sheet.fields.length)
-              if (eventsRead > MAX_LINK_EVENTS * 2) {
-                tooLarge = true
-                break scan
-              }
-              // All matching pages repeat the same labels. Keep one decoded copy in memory.
-              part.sheet.guides = current.sheet.guides
-              others.push(part)
-              if (i === current.page) samePage.push({ digits: entry, packet: part })
-            }
+            // All matching pages repeat the same labels. Keep one decoded copy in memory.
+            part.sheet.guides = current.sheet.guides
+            others.push(part)
+            if (i === current.page) samePage.push({ digits: entry, packet: part })
           }
-        } catch { /* Ignore a damaged or inaccessible cached scan. */ }
-      }
+        }
+      } catch { /* Ignore a damaged or inaccessible cached scan. */ }
     }
-    const result = restoreSheetLink(current, tooLarge ? [] : others)
-    if (tooLarge) result.message += ' 記憶済みのシートが結合上限を超えたため、今回はこのQRの内容を表示しています。'
-    if (current.pages > 1 && !tooLarge) {
-      // A whole-cut scan and a richer single-page scan can complement each other.
-      // Decimal packets have no dots; older one-packet cache entries work unchanged.
-      const entries = samePage.some(entry => covers(entry.packet, current))
-        ? samePage.map(entry => entry.digits)
-        : [...samePage.filter(entry => !covers(current, entry.packet)).map(entry => entry.digits), digits]
-      try { if (storage) storage.setItem(prefix + current.page, entries.join('.')); else saved = false } catch { saved = false }
-      if (!current.whole && !saved) result.message += ' このブラウザでは読み取り済みページを記憶できません。'
-    }
-    return result
-  } catch { return { error: true, message: 'シートQRを復元できませんでした。印刷されたQRをもう一度読み取ってください。' } }
+  }
+  const result = restoreSheetLink(current, tooLarge ? [] : others)
+  if (tooLarge) result.message += ' 記憶済みのシートが結合上限を超えたため、今回はこのQRの内容を表示しています。'
+  if (current.pages > 1 && !tooLarge) {
+    // A whole-cut scan and a richer single-page scan can complement each other.
+    // Decimal packets have no dots; older one-packet cache entries work unchanged.
+    const entries = samePage.some(entry => covers(entry.packet, current))
+      ? samePage.map(entry => entry.digits)
+      : [...samePage.filter(entry => !covers(current, entry.packet)).map(entry => entry.digits), digits]
+    try { if (storage) storage.setItem(prefix + current.page, entries.join('.')); else saved = false } catch { saved = false }
+    if (!current.whole && !saved) result.message += ' このブラウザでは読み取り済みページを記憶できません。'
+  }
+  return result
 }

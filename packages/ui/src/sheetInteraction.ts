@@ -176,17 +176,17 @@ export function navigatePointEventSelection(input: {
   trackDelta: number
   frameDelta: number
   extendRange: boolean
-  moveHit?: (hit: SheetHit | null) => SheetHit | null
+  moveHit?: (hit: SheetHit | null, frameDelta: number) => SheetHit | null
 }): PointEventKeyboardNavigation | null {
-  const move = input.moveHit ?? ((hit: SheetHit | null) => nextTimingHit(
+  const move = (hit: SheetHit | null, frameDelta = input.frameDelta) => input.moveHit ? input.moveHit(hit, frameDelta) : nextTimingHit(
     input.template,
     input.durationFrames,
     input.frameOrigin,
     hit,
     input.trackDelta,
-    input.frameDelta,
+    frameDelta,
     input.paperTracks,
-  ))
+  )
   const range = input.range
   if (range && (range.role === 'action' || range.role === 'cell') && range.paperTrack) {
     if (input.extendRange) {
@@ -196,12 +196,17 @@ export function navigatePointEventSelection(input: {
       return nextRange ? { kind: 'range', range: nextRange, focusHit } : null
     }
     const anchorHit = move(range.anchorHit)
-    const focusHit = move(range.focusHit)
-    if (!anchorHit || !focusHit) return null
+    if (!anchorHit || anchorHit.frame !== range.anchorFrame + input.frameDelta) return null
+    const focusDelta = range.timingStep
+      ? anchorHit.frame + range.timingStep - Math.sign(range.timingStep) - range.focusFrame
+      : input.frameDelta
+    const focusHit = move(range.focusHit, focusDelta)
+    if (!focusHit) return null
     const hitBoundary = (input.trackDelta !== 0 && (anchorHit.paperTrack === range.anchorHit.paperTrack || focusHit.paperTrack === range.focusHit.paperTrack))
-      || (input.frameDelta !== 0 && (anchorHit.frame === range.anchorHit.frame || focusHit.frame === range.focusHit.frame))
+      || (!range.timingStep && focusHit.frame !== range.focusFrame + input.frameDelta)
     if (hitBoundary) return null
     const nextRange = rangeSelectionFromHits(input.template, anchorHit, focusHit, input.paperTracks)
+    if (nextRange && range.timingStep) nextRange.timingStep = range.timingStep
     return nextRange ? { kind: 'range', range: nextRange, focusHit } : null
   }
   const hit = move(input.currentHit)

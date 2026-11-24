@@ -180,6 +180,7 @@ export function SheetPanel(props: {
   selectedCameraCueId: string | null
   timingDraftValue: string
   timingDraftActive: boolean
+  timingStopLabel: string | null
   timingInputDisabled: boolean
   onTimingInputCharacter: (character: string) => void
   onTimingInputBackspace: () => void
@@ -1398,7 +1399,7 @@ export function SheetPanel(props: {
             timingInputVisible={touchTimingInputVisible}
             timingInputDisabled={props.timingInputDisabled}
             timingDraftValue={props.timingDraftActive ? props.timingDraftValue : ''}
-            timingDisplayValue={touchTimingDisplayValue}
+            timingDisplayValue={props.timingStopLabel ?? touchTimingDisplayValue}
             rangeSelectionMode={touchRangeSelectionMode}
             contextMenuAvailable={touchContextMenuAvailable}
             onTimingCharacter={props.onTimingInputCharacter}

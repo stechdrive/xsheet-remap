@@ -482,6 +482,12 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
                     context={sheetRenderModelContext} page={page} source={timingMoveSource} plan={timingMovePlan}
                     activeOverlayPaperTrack={activeOverlayPaperTrack} width={sheetPageWidth} height={sheetPageHeight} />}
                 </svg>
+                {selectedRect && props.timingStopLabel && (
+                  <span className="timingInputBoundary" role="status"
+                    style={{ left: `${(selectedRect.x + selectedRect.w / 2) * 100}%`, top: `${selectedRect.y * 100}%` }}>
+                    {props.timingStopLabel}
+                  </span>
+                )}
                 <SheetPlayheadOverlay store={props.audioPlayheadStore} frame={props.audioPlayheadFrame} cutId={props.activeCutId}
                   layout={playheadLayout} page={page} continuous={isContinuousCanvas} />
                 {strokeRenderItems.length > 0 && (

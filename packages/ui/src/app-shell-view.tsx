@@ -47,7 +47,7 @@ export function AppShellView({ controller }: { controller: AppController }) {
     showTemplateLabels, setShowTemplateLabels, showInputContent, setShowInputContent,
     showAnnotations, setShowAnnotations, penColor, setPenColor, penWidth,
     setPenWidth, eraserWidth, setEraserWidth, memoWritingMode, setMemoWritingMode,
-    selection, rangeSelection, selectedSoundCueId, selectedSoundCue, selectedCameraCueId, selectedCameraCue, valueDraft, valueDraftActive, sheetScrollRequest, timingClipboard,
+    selection, rangeSelection, selectedSoundCueId, selectedSoundCue, selectedCameraCueId, selectedCameraCue, valueDraft, valueDraftActive, timingStopLabel, sheetScrollRequest, timingClipboard,
     audioPlayheadFrame, audioPlayheadStore, soundCueNavigationRequest, dialogueAudioSelection,
     soundCueClipboard, soundCueDialog, setSoundCueDialog, soundLabelHistory,
     cameraCueClipboard, cameraCueDialog, setCameraCueDialog, cameraInstructionHistory, cameraPointLabelHistory, exportProfileId, sheetImageExportDraft,
@@ -364,7 +364,8 @@ export function AppShellView({ controller }: { controller: AppController }) {
             selectedCameraCueId={selectedCameraCueId}
             timingDraftValue={valueDraft}
             timingDraftActive={valueDraftActive}
-            timingInputDisabled={Boolean(activeSheetRevision.protected || actionCellTransferPlan)}
+            timingStopLabel={timingStopLabel}
+            timingInputDisabled={Boolean(activeSheetRevision.protected || actionCellTransferPlan || timingStopLabel)}
             onTimingInputCharacter={handleTimingCharacterInput}
             onTimingInputBackspace={handleTimingInputBackspace}
             onTimingInputCommit={handleTimingInputCommit}

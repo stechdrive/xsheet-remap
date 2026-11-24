@@ -13,7 +13,7 @@ async function showPage(page: Page, index: number) {
   await page.locator('.pageJumpPanel').getByRole('button', { name: `${index}P`, exact: true }).click()
   await trigger.click()
 }
-async function enterFrame(page: Page, frame: number, value: string, duration: number, origin: number) {
+async function selectFrame(page: Page, frame: number, duration: number, origin: number) {
   const hit = timingHitForFrame(standardA3SheetTemplate, 'cell', 'A', frame, duration, origin)!
   const rect = cellRectForHit(standardA3SheetTemplate, hit, duration, origin)!
   const svg = page.locator(`.sheetSvg[data-page-id="${hit.pageId}"]`)
@@ -23,12 +23,49 @@ async function enterFrame(page: Page, frame: number, value: string, duration: nu
     return { x: box.left + (rect.x + rect.w / 2) * box.width, y: box.top + (rect.y + rect.h / 2) * box.height }
   }, rect)
   await page.mouse.click(point.x, point.y)
+}
+async function enterFrame(page: Page, frame: number, value: string, duration: number, origin: number) {
+  await selectFrame(page, frame, duration, origin)
   await page.keyboard.type(value)
   await page.keyboard.press('Enter')
 }
 function event(page: Page, frame: number) {
   return page.locator(`[data-timeline-event-role="cell"][data-timeline-event-track="A"][data-timeline-event-frame="${frame}"] .eventText`)
 }
+
+test('continues three-frame input through the cut tail and restores the range with ArrowUp', async ({ page }, info) => {
+  await page.goto('./')
+  const cut = page.getByLabel('カット情報', { exact: true })
+  await cut.click()
+  await page.getByLabel('尺 秒', { exact: true }).fill('0')
+  await page.getByLabel('尺 コマ', { exact: true }).fill('11')
+  await cut.click()
+  await selectFrame(page, 7, 11, 1)
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Shift+ArrowDown')
+  const selection = page.locator('.statusSelection')
+  await expect(selection).toContainText('開始 00+07 / 終了 00+09')
+  await page.keyboard.type('3')
+  await page.keyboard.press('Enter')
+  await expect(selection).toContainText('開始 00+10 / 終了 00+11')
+  await page.keyboard.type('4')
+  await page.keyboard.press('Enter')
+  const boundary = page.locator('.timingInputBoundary')
+  await expect(boundary).toHaveText('カット尻')
+  await expect(boundary).toBeInViewport()
+  await page.keyboard.type('5/')
+  await page.keyboard.press('Enter')
+  await expect(event(page, 10)).toHaveText('4')
+  await page.screenshot({ path: info.outputPath('three-frame-cut-tail.png') })
+  await page.keyboard.press('ArrowUp')
+  await expect(selection).toContainText('開始 00+09 / 終了 00+11 / 尺 00+03')
+  await expect(boundary).toHaveCount(0)
+  await page.keyboard.type('2')
+  await page.keyboard.press('Enter')
+  await expect(event(page, 9)).toHaveText('2')
+  const display = await displaySettings(page)
+  await expect(display.getByRole('checkbox', { name: '終了後ダミー', exact: true })).not.toBeChecked()
+})
 
 test('edits post-roll on the next page and preserves it through independent toggles and undo', async ({ page }, info) => {
   await page.goto('./')

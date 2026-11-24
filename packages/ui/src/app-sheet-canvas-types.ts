@@ -55,6 +55,7 @@ export type SheetCanvasProps = {
   pageAnnotationTarget: SheetPageMemoTarget
   timingDraftValue: string
   timingDraftActive: boolean
+  timingStopLabel?: string | null
   touchInputActive?: boolean
   touchRangeSelectionMode?: boolean
   onInputModalityChange?: (modality: 'mouse' | 'pen' | 'touch') => void

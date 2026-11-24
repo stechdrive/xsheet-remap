@@ -80,6 +80,8 @@ export interface SheetRangeSelection {
   frameEnd: number
   anchorFrame: number
   focusFrame: number
+  /** Signed entry width. The visible focus may stop at the edge of the sheet. */
+  timingStep?: number
   columnId: string
   paperTracks: string[]
   paperTrack?: string
@@ -90,8 +92,8 @@ export interface SheetRangeSelection {
 
 export type SheetSelection =
   | { kind: 'none' }
-  | { kind: 'cell'; hit: SheetHit }
-  | { kind: 'range'; range: SheetRangeSelection }
+  | { kind: 'cell'; hit: SheetHit; entryStopped?: boolean }
+  | { kind: 'range'; range: SheetRangeSelection; entryStopped?: boolean }
   | { kind: 'cue'; cueId: string }
 
 export interface TimingEditSession {

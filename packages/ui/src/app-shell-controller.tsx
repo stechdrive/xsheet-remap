@@ -8,7 +8,7 @@ import { isCompositionKey } from './compositionKeyboard'
 import { baseTimingProcessId, baseTimingProject, setBaseTimingProcess, remapClipTracks, type ClipTrackCorrespondence } from '@xsheet-remap/core'
 import { applySheetLabelNormalizationPlan, updateSheetKeyDisplayLabel, type SheetLabelNormalizationPlan } from '@xsheet-remap/core'
 import type { CutGroupProjectDocument } from '@xsheet-remap/core'
-import { nextProjectTimingHit } from './sheetTimingNavigation'
+import { nextProjectTimingHit, timingBoundaryLabel, timingInputRangeAt, timingRangeStep, timingSelectionAfterEntry } from './sheetTimingNavigation'
 import { projectTimingHitForFrame } from './sheet-layers-hit-geometry'
 import { setLinkedTimingReferenceRange, buildActionCellTransferPlan, applyActionCellTransferPlan, type ActionCellTransferPlan, type TimingEnclosure } from '@xsheet-remap/core'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
@@ -246,6 +246,8 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
   const sheetPages = useMemo(() => createSheetPages(template, sheetDisplayDurationFrames, sheetDisplayFrameStart), [template, sheetDisplayDurationFrames, sheetDisplayFrameStart])
   const activeSheetGeometryProject = useSheetRenderModelGeometryProject(project)
   const rangeSelection = sheetSelection.kind === 'range' ? sheetSelection.range : null
+  const entryStopped = (sheetSelection.kind === 'range' || sheetSelection.kind === 'cell') && sheetSelection.entryStopped === true
+  const timingStopLabel = entryStopped ? timingBoundaryLabel(project, rangeSelection ? timingRangeStep(rangeSelection) : 1) : null
   const selectedTimedRangeCueId = sheetSelection.kind === 'cue' ? sheetSelection.cueId : null
   const dialogueAudioActions = createAppDialogueAudioActions({
     projectRef, template, revisionId: activeSheetRevision.revisionId,
@@ -456,13 +458,28 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     }
     nextProject = synchronizeClipBindings(nextProject)
     if (nextProject.logicalSheet.processTimings && nextProject.correctionLayers !== projectRef.current.correctionLayers) updateActiveCutProjectInDocument(projectDocument, nextProject)
-    const previousProcess = projectRef.current.logicalSheet.processTimings?.activeProcessId
+    const previousProject = projectRef.current
+    const previousProcess = previousProject.logicalSheet.processTimings?.activeProcessId
     projectRef.current = nextProject
     setHistory(current => commitHistory(current, nextProject))
     const nextProcess = nextProject.logicalSheet.processTimings?.activeProcessId
     if (nextProcess && nextProcess !== previousProcess) selectWorkspaceProcess(nextProcess)
-    if (selectionIsOutsideProjectDisplay(nextProject)) clearSelectionState()
+    reconcileSelectionBounds(previousProject, nextProject)
     return true
+  }
+
+  function reconcileSelectionBounds(previousProject: CutProject, nextProject: CutProject) {
+    const boundsChanged = logicalSheetDisplayFrameStart(previousProject.logicalSheet) !== logicalSheetDisplayFrameStart(nextProject.logicalSheet)
+      || logicalSheetDisplayFrameEnd(previousProject.logicalSheet) !== logicalSheetDisplayFrameEnd(nextProject.logicalSheet)
+    if (boundsChanged && rangeSelection?.timingStep) {
+      const range = timingInputRangeAt(template, nextProject, rangeSelection, rangeSelection.anchorFrame)
+      if (range) selectTimingCursor(timingSelectionAfterEntry(template, nextProject, { kind: 'range', range }, entryStopped), nextProject)
+      else clearSelectionState()
+    } else if (selectionIsOutsideProjectDisplay(nextProject)) clearSelectionState()
+    else if (boundsChanged && entryStopped && selection.hit && selection.hit.frame < logicalSheetDisplayFrameEnd(nextProject.logicalSheet)) {
+      const hit = nextProjectTimingHit(template, nextProject, selection.hit, 0, 1)
+      if (hit) setSelectionFromHit(hit, nextProject)
+    }
   }
 
   function replaceProject(nextProject: CutProject) { projectRef.current = nextProject; setHistory(current => current.present === nextProject ? current : { ...current, present: nextProject }) }
@@ -714,21 +731,21 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
       : updates))
   }
 
-  function setSelectionFromHit(hit: SheetHit, sourceProject: CutProject = project, keyIdOverride?: string | null) {
+  function setSelectionFromHit(hit: SheetHit, sourceProject: CutProject = project, keyIdOverride?: string | null, stopped = false) {
     const keyId = keyIdOverride === undefined ? eventKeyIdAtSheetHit(sourceProject, hit) : keyIdOverride
     setSelectedTextAnnotationId(null)
-    setSheetSelection({ kind: 'cell', hit })
+    setSheetSelection({ kind: 'cell', hit, entryStopped: stopped })
     setWorkspaceFocusOwner('sheet')
     setSelectedKeyId(keyId)
     setTimingEditSession(null)
     updateOpenNativePreviewForKey(sourceProject, keyId)
   }
 
-  function setSelectionFromRange(range: SheetRangeSelection, sourceProject: CutProject = project) {
+  function setSelectionFromRange(range: SheetRangeSelection, sourceProject: CutProject = project, stopped = false) {
     const inputHit = inputHitForRange(sourceProject, template, range)
     const keyId = eventKeyIdAtSheetHit(sourceProject, inputHit)
     setSelectedTextAnnotationId(null)
-    setSheetSelection({ kind: 'range', range })
+    setSheetSelection({ kind: 'range', range, entryStopped: stopped })
     setWorkspaceFocusOwner('sheet')
     setSelectedKeyId(keyId)
     setTimingEditSession(null)
@@ -739,28 +756,9 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     return isPointEventRangeForUi(range)
   }
 
-  function rangeSelectionForFrames(range: SheetRangeSelection, frameStart: number, frameEnd: number): SheetRangeSelection | null {
-    if (!isPointEventRange(range)) return null
-    const role = range.role
-    const tracks = rangePaperTracks(range)
-    const startTrack = tracks[0] ?? range.paperTrack
-    const endTrack = tracks.at(-1) ?? startTrack
-    const startHit = projectTimingHitForFrame(template, project, role, startTrack, frameStart)
-    const endHit = projectTimingHitForFrame(template, project, role, endTrack, frameEnd)
-    if (!startHit || !endHit) return null
-    const forward = range.focusFrame >= range.anchorFrame
-    return rangeSelectionFromHits(template, forward ? startHit : endHit, forward ? endHit : startHit, tracks)
-  }
-
-  function nextSteppedRange(range: SheetRangeSelection): SheetRangeSelection | null {
-    const spanFrames = range.frameEnd - range.frameStart + 1
-    if (spanFrames < 1) return null
-    const forward = range.focusFrame >= range.anchorFrame
-    const lastFrame = sheetDisplayFrameEnd
-    const nextStart = forward ? range.frameEnd + 1 : range.frameStart - spanFrames
-    const nextEnd = forward ? range.frameEnd + spanFrames : range.frameStart - 1
-    if (nextStart < sheetDisplayFrameStart || nextEnd > lastFrame) return null
-    return rangeSelectionForFrames(range, nextStart, nextEnd)
+  function selectTimingCursor(cursor: ReturnType<typeof timingSelectionAfterEntry>, sourceProject: CutProject) {
+    if (cursor.kind === 'range') setSelectionFromRange(cursor.range, sourceProject, cursor.entryStopped)
+    else setSelectionFromHit(cursor.hit, sourceProject, undefined, cursor.entryStopped)
   }
 
   function applyTimingValue(hit: SheetHit | null, rawValue: string, advance = false, sourceProject: CutProject = project): CutProject {
@@ -785,19 +783,15 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     const session = timingEditSessionRef.current
     const sourceProject = projectRef.current
     if (!session) return sourceProject
-    const nextProject = applyTimingEditSession(sourceProject, template, session, enclosure)
-    if (nextProject !== sourceProject && !commitProject(nextProject)) return sourceProject
-    setTimingEditSession(null)
-    if (session.target.kind === 'range') {
-      const nextRange = advance ? nextSteppedRange(session.target.range) : null
-      setSelectionFromRange(nextRange ?? session.target.range, nextProject)
-    } else {
-      const nextHit = advance
-        ? nextProjectTimingHit(template, nextProject, session.target.hit, 0, 1)
-        : null
-      if (nextHit && typeof nextHit.pageIndex === 'number') setActivePageIndex(nextHit.pageIndex, nextProject)
-      setSelectionFromHit(nextHit ?? session.target.hit, nextProject)
+    let nextProject = applyTimingEditSession(sourceProject, template, session, enclosure)
+    const cursor = timingSelectionAfterEntry(template, nextProject, session.target, advance)
+    const hit = cursor.kind === 'range' ? inputHitForRange(nextProject, template, cursor.range) : cursor.hit
+    if (advance && hit.pageId && hit.pageId !== nextProject.sheetView.activePageId) {
+      nextProject = updateSheetViewState(nextProject, { activePageId: hit.pageId })
     }
+    if (nextProject !== sourceProject && !commitProject(nextProject)) return sourceProject
+    selectTimingCursor(cursor, nextProject)
+    if (advance && cursor.kind === 'range' && !cursor.entryStopped) setSheetScrollRequest(current => ({ requestId: (current?.requestId ?? 0) + 1, hit }))
     return nextProject
   }
 
@@ -825,7 +819,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
   function switchPanel(nextPanel: Panel) { commitTimingDraft(false); setPanelView(nextPanel) }
 
   function handleTimingCharacterInput(character: string) {
-    if (!selection.hit || activeSheetRevision.protected) return
+    if (!selection.hit || activeSheetRevision.protected || entryStopped) return
     const immediate = !timingEditSessionRef.current && (character === '/' || character === '.')
     setTimingEditSession(current => {
       if (current) return { ...current, value: `${current.value}${character}` }
@@ -2077,11 +2071,22 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
       cancelTimingDraft()
       return
     }
-    if (!activeSheetRevision.protected) { setHistory(current => undoHistory(current)); if (appKind === 'remap' && workMode === 'sheet') selectWorkspaceProcess() }
+    if (activeSheetRevision.protected) return
+    if (entryStopped && (sheetSelection.kind === 'cell' || sheetSelection.kind === 'range')) {
+      setSheetSelection({ ...sheetSelection, entryStopped: false })
+    }
+    setHistory(current => undoHistory(current))
+    if (appKind === 'remap' && workMode === 'sheet') selectWorkspaceProcess()
+    const previous = history.past.at(-1)
+    if (previous) reconcileSelectionBounds(project, previous)
   }
   function handleRedo() {
     if (timingEditSessionRef.current) return
-    if (!activeSheetRevision.protected) { setHistory(current => redoHistory(current)); if (appKind === 'remap' && workMode === 'sheet') selectWorkspaceProcess() }
+    if (activeSheetRevision.protected) return
+    setHistory(current => redoHistory(current))
+    if (appKind === 'remap' && workMode === 'sheet') selectWorkspaceProcess()
+    const next = history.future[0]
+    if (next) reconcileSelectionBounds(project, next)
   }
 
   async function resetApp() {
@@ -2315,15 +2320,16 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     const sourceProject = commitTimingDraft(false)
     const role = rangeSelection?.role === 'action' || rangeSelection?.role === 'cell' ? rangeSelection.role : selection.hit ? sheetRoleForHit(selection.hit) : 'cell'
     const trackOrder = paperTrackOrderForRole(sourceProject, role, template)
-    const result = navigatePointEventSelection({ template, durationFrames: sheetDisplayDurationFrames, frameOrigin: sheetDisplayFrameStart, currentHit: selection.hit, range: rangeSelection, paperTracks: trackOrder, trackDelta, frameDelta, extendRange, moveHit: hit => nextProjectTimingHit(template, sourceProject, hit, trackDelta, frameDelta) })
+    const result = navigatePointEventSelection({ template, durationFrames: sheetDisplayDurationFrames, frameOrigin: sheetDisplayFrameStart, currentHit: selection.hit, range: rangeSelection, paperTracks: trackOrder, trackDelta, frameDelta, extendRange, moveHit: (hit, delta) => nextProjectTimingHit(template, sourceProject, hit, trackDelta, delta) })
     if (!result) return
+    if (entryStopped && result.kind === 'cell' && result.hit.frame === selection.hit?.frame && result.hit.paperTrack === selection.hit.paperTrack) return
     if (typeof result.focusHit.pageIndex === 'number') setActivePageIndex(result.focusHit.pageIndex, sourceProject)
     if (result.kind === 'range') setSelectionFromRange(result.range, sourceProject); else setSelectionFromHit(result.hit, sourceProject)
     setSheetScrollRequest(current => ({ requestId: (current?.requestId ?? 0) + 1, hit: result.focusHit }))
   }
 
   function handleTimingInputBackspace() {
-    if (!selection.hit || activeSheetRevision.protected) return
+    if (!selection.hit || activeSheetRevision.protected || entryStopped) return
     if (timingEditSessionRef.current) return setTimingEditSession(current => current ? { ...current, value: current.value.slice(0, -1) } : current)
     handleDeleteEvent()
   }
@@ -2452,6 +2458,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault()
+        if (entryStopped && event.key === 'Backspace') return
         if (selectedTextAnnotation) {
           handleDeleteTextAnnotation()
           return
@@ -2493,7 +2500,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     showTemplateLabels, setShowTemplateLabels, showInputContent, setShowInputContent,
     showAnnotations, setShowAnnotations, penColor, setPenColor, penWidth,
     setPenWidth, eraserWidth, setEraserWidth, memoWritingMode, setMemoWritingMode,
-    selection, rangeSelection, selectedSoundCueId, selectedSoundCue, selectedCameraCueId, selectedCameraCue, valueDraft, valueDraftActive, sheetScrollRequest, timingClipboard,
+    selection, rangeSelection, selectedSoundCueId, selectedSoundCue, selectedCameraCueId, selectedCameraCue, valueDraft, valueDraftActive, timingStopLabel, sheetScrollRequest, timingClipboard,
     audioPlayheadFrame, audioPlayheadStore, soundCueNavigationRequest, dialogueAudioSelection,
     soundCueClipboard, soundCueDialog, setSoundCueDialog, soundLabelHistory,
     cameraCueClipboard, cameraCueDialog, setCameraCueDialog, cameraInstructionHistory, cameraPointLabelHistory, exportProfileId, sheetImageExportDraft,

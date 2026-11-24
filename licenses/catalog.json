@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "inputs": {
     "apps/desktop/src-tauri/Cargo.toml": "f72ecc9c43efd5c22c5488a5001a19cfb34369259a818a425492ad30ec023855",
-    "apps/desktop/src-tauri/Cargo.lock": "7ffbfcf2db570a32679e8065ae4fe7a2344c38a720f460cd279af239f9b7fa13",
+    "apps/desktop/src-tauri/Cargo.lock": "725e466873235350c72dbbb32a8ab97d260b9784c9893ad028b0846b9cc3f2bd",
     "apps/sheet-corrector/src-tauri/Cargo.toml": "3c8c986bee9cdc08cd23b84ba31ce30ebc7b949c31ead5584dc9fbdd521fdc9f",
-    "apps/sheet-corrector/src-tauri/Cargo.lock": "3d78f9321747497bea1ea9a73ddfede2606bcf255259e289dc29a609367c6de9",
+    "apps/sheet-corrector/src-tauri/Cargo.lock": "6183ec9d7edaabfc75731851fb8e9b2c43fc24d5285c7f24452fdd90baba29ae",
     "native/desktop-runtime/Cargo.toml": "107dcff05533cf64097c60b803ecad745dbae22abb136f7f5050a8aee01bf03e",
     "licenses/supplemental.json": "bef83db2cb99b07a67fe362099d930daac9efe0e3a64a4da6d3b0be5cfd3d5a0",
     "licenses/upstream/qrcode-generator-mit.txt": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c",
@@ -52,7 +52,7 @@
     "cargo:cfg-if@1.0.5",
     "cargo:chrono@0.4.45",
     "cargo:const-oid@0.10.2",
-    "cargo:cookie@0.18.2",
+    "cargo:cookie@0.18.3",
     "cargo:cpufeatures@0.2.17",
     "cargo:cpufeatures@0.3.1",
     "cargo:crc32fast@1.5.2",
@@ -1029,12 +1029,12 @@
       ]
     },
     {
-      "id": "cargo:cookie@0.18.2",
+      "id": "cargo:cookie@0.18.3",
       "group": "windows",
       "name": "cookie",
-      "version": "0.18.2",
+      "version": "0.18.3",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/cookie/0.18.2",
+      "source": "https://crates.io/crates/cookie/0.18.3",
       "textIds": [
         "9b1e51075f2956340762ed728426614237690b5b2895cbead9ecd5dc94c4e5af",
         "f28420c1906af38be726cd7842798f0194b27c41d6051c0d1e9ee348b8a4a0ea"

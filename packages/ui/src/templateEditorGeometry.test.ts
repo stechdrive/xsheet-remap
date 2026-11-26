@@ -6,7 +6,6 @@ import {
   buildTemplateEditorRenderModel,
   buildTemplateEditorSurfaceModel,
   buildTemplateGridOverlayRenderModel,
-  gridRowLineClassName,
   hitTestTemplateEditorTarget,
   normalizedRectToPixelEdges,
   pixelEdgesToNormalizedRect,
@@ -18,6 +17,7 @@ import {
   templateEditorRectPixelValue,
   updateTemplateEditorRectEdgeFromSurface,
 } from './templateEditorGeometry'
+import { gridRowLineAt } from './sheetTimeRuling'
 
 describe('template editor geometry', () => {
   it('bounds digital grid work while preserving the full model coordinates in the visible window', () => {
@@ -116,10 +116,11 @@ describe('template editor geometry', () => {
     expect(model?.columnPath).not.toBeNull()
     expect(pathCommandCount(model?.columnPath?.d ?? '')).toBe(region!.grid!.columns.length + 1)
     expect(model?.columnPath?.segments).toHaveLength(region!.grid!.columns.length + 1)
-    expect(gridRowLineClassName(region!.grid!, 1)).toBe('gridLine')
-    expect(gridRowLineClassName(region!.grid!, 6)).toContain('gridLineRegular')
-    expect(gridRowLineClassName(region!.grid!, 12)).toContain('gridLineMedium')
-    expect(gridRowLineClassName(region!.grid!, 24)).toContain('gridLineStrong')
+    const lineAt = gridRowLineAt(region!.grid!, 0, 24)
+    expect(lineAt(1)).toBe('gridLine')
+    expect(lineAt(6)).toContain('gridLineRegular')
+    expect(lineAt(12)).toContain('gridLineMedium')
+    expect(lineAt(24)).toContain('gridLineStrong')
     expect(model?.rowPaths.find(path => path.className.includes('gridLineStrong'))?.segments).toHaveLength(4)
     expect(model?.rowPaths.find(path => path.className.includes('gridLineMedium'))?.segments).toHaveLength(3)
     expect(model?.rowPaths.find(path => path.className.includes('gridLineRegular'))?.segments).toHaveLength(6)

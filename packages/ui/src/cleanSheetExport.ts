@@ -7,6 +7,7 @@ import {
   timelineMemos,
   type CutProject,
   type NormalizedRect,
+  type SheetPage,
   type SheetTemplate,
 } from '@xsheet-remap/core'
 import { alphaComposite } from './psdWriter'
@@ -36,11 +37,11 @@ import { timingEventSymbolGeometry } from './TimingEventSymbol'
 import {
   buildTemplateChromeRenderModel,
   buildTemplateGridOverlayRenderModel,
-  gridRowLineClassName,
   normalizedRectToPixelEdges,
   type TemplateGridPathRenderModel,
 } from './templateEditorGeometry'
-import { sheetImageExportDpi } from './standardSheetTemplate'
+import { gridRowLineAt } from './sheetTimeRuling'
+import { isPaperSheetTemplate, sheetImageExportDpi } from './standardSheetTemplate'
 import { sheetImageFileName } from './outputFileNames'
 import { projectSheetChrome, withProjectSheetQr } from './projectSheetQr'
 import { annotationTextLines, annotationVerticalLayout, resolveAnnotationTextFontSizePx } from './annotationTextLayout'
@@ -306,16 +307,11 @@ async function renderSheetExportLayer(
   if (id === 'paperBackground') return solidColorImageData(context.width, context.height, context.template.theme.paper.color)
   if (id === 'templateImage') return renderTemplateImageLayer(context)
   if (id === 'paperSheet') return renderPaperSheetLayer(context)
-  if (id === 'secondBands') return renderSecondBandLayer(context)
-  if (id === 'templateLines') {
-    return renderTemplateDrawingLayer(context, {
-      includeStaticChrome: !options.includePaperSheet && !options.includeTemplateImage,
-      content: 'lines',
-    })
-  }
-  if (id === 'templateLabels') return renderTemplateDrawingLayer(context, { includeStaticChrome: false, content: 'labels' })
+  if (id === 'secondBands') return renderTemplateDrawingLayer(context, options, 'bands')
+  if (id === 'templateLines') return renderTemplateDrawingLayer(context, options, 'lines')
+  if (id === 'templateLabels') return renderTemplateDrawingLayer(context, options, 'labels')
   if (id === 'workRangeShade') return renderWorkRangeShadeLayer(context)
-  if (id === 'overlayTracks') return renderOverlayTrackLayer(context)
+  if (id === 'overlayTracks') return renderOverlayTrackLayer(context, options)
   if (id === 'metadataText') return renderMetadataTextLayer(context)
   if (id === 'timingInput') return renderTimingInputLayer(context)
   if (id === 'soundCues') return renderSoundCueLayer(context)
@@ -389,42 +385,63 @@ async function renderTemplateImageLayer(context: SheetExportLayerContext): Promi
   return repeatPageLayer(context, pageLayer)
 }
 
+function exportPaperImageVisible(context: SheetExportLayerContext, page: SheetPage, options: SheetImageExportOptions) {
+  if (!isPaperSheetTemplate(context.template)) return false
+  if (options.includeTemplateImage && context.template.defaultUnderlay?.assetPath && context.template.defaultUnderlayUsage !== 'reference-only') return true
+  if (!options.includePaperSheet) return false
+  const scan = sheetScanPageImage(context, page.pageId)
+  return Boolean(scan.imageUrl) && psdOpacityByte(scan.settings.opacity) > 0
+}
+
+function exportGridOptions(context: SheetExportLayerContext, page: SheetPage, options: SheetImageExportOptions) {
+  const paged = getSheetViewLayout(context.template).frameAxis?.type === 'paged'
+  return {
+    paperTracks: context.paperTracks,
+    timelineLanes: context.timelineLanes,
+    durationFrames: page.frameEnd - page.frameStart + 1,
+    frameOrigin: paged ? context.template.defaults.frameOrigin : page.frameStart,
+    pageFrameStart: page.frameStart,
+    cutFrameOrigin: context.project.logicalSheet.frameOrigin,
+    fps: context.project.logicalSheet.fps,
+    paperImageVisible: exportPaperImageVisible(context, page, options),
+    layoutOverrides: context.project.sheetView.layoutOverrides,
+  }
+}
+
 function renderTemplateDrawingLayer(
   context: SheetExportLayerContext,
-  options: { includeStaticChrome: boolean; content: 'lines' | 'labels' },
+  options: SheetImageExportOptions,
+  content: 'lines' | 'labels' | 'bands',
 ): ImageData {
   const canvas = createCanvas(context.width, context.height)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return blankTransparentImageData(context.width, context.height)
-  const chrome = buildTemplateChromeRenderModel(context.template, context.paperTracks, context.displayDurationFrames, {
+  const chrome = content === 'bands' ? null : buildTemplateChromeRenderModel(context.template, context.paperTracks, context.displayDurationFrames, {
     timelineLanes: context.timelineLanes,
     layoutOverrides: context.project.sheetView.layoutOverrides,
   })
   for (const page of context.pages) {
     const offsetY = page.pageIndex * context.pageSize.heightPx
-    if (options.content === 'lines') {
-      if (options.includeStaticChrome) drawTemplateStaticChrome(ctx, context, withProjectSheetQr(chrome, context, context.project, page), offsetY)
+    if (chrome && content === 'lines') {
+      if (!options.includePaperSheet && !options.includeTemplateImage) drawTemplateStaticChrome(ctx, context, withProjectSheetQr(chrome, context, context.project, page), offsetY)
       drawTemplateGridHeaderLines(ctx, context, chrome, offsetY)
-    } else {
+    } else if (chrome) {
       drawTemplateGridHeaderLabels(ctx, context, withProjectSheetQr(chrome, context, context.project, page), offsetY)
     }
+    const gridOptions = exportGridOptions(context, page, options)
     for (const region of context.template.regions.filter(isRenderableSheetTemplateGridRegion)) {
-      const viewLayout = getSheetViewLayout(context.template)
-      const frameOrigin = viewLayout.frameAxis?.type === 'continuous' || viewLayout.frameAxis?.type === 'infinite'
-        ? page.frameStart
-        : context.template.defaults.frameOrigin
-      const model = buildTemplateGridOverlayRenderModel(context.template, region, {
-        paperTracks: context.paperTracks,
-        timelineLanes: context.timelineLanes,
-        durationFrames: page.frameEnd - page.frameStart + 1,
-        frameOrigin,
-        pageFrameStart: page.frameStart,
-        layoutOverrides: context.project.sheetView.layoutOverrides,
-      })
+      const model = buildTemplateGridOverlayRenderModel(context.template, region, gridOptions)
       if (model) {
-        if (options.content === 'lines') {
+        if (content === 'lines') {
           for (const path of model.rowPaths) drawTemplateGridPath(ctx, context, path, offsetY)
           if (model.columnPath) drawTemplateGridPath(ctx, context, model.columnPath, offsetY)
+        } else if (content === 'bands') {
+          for (const band of model.backgroundBands) {
+            const rect = projectedPixelRect(context, band.rect, offsetY)
+            ctx.globalAlpha = band.opacity
+            ctx.fillStyle = band.color
+            ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
+          }
         } else {
           ctx.fillStyle = model.theme.ink.text
           ctx.textBaseline = 'middle'
@@ -450,38 +467,6 @@ function renderTemplateDrawingLayer(
       }
     }
   }
-  return ctx.getImageData(0, 0, context.width, context.height)
-}
-
-function renderSecondBandLayer(context: SheetExportLayerContext): ImageData {
-  const canvas = createCanvas(context.width, context.height)
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) return blankTransparentImageData(context.width, context.height)
-  for (const page of context.pages) {
-    const offsetY = page.pageIndex * context.pageSize.heightPx
-    for (const region of context.template.regions.filter(isRenderableSheetTemplateGridRegion)) {
-      const viewLayout = getSheetViewLayout(context.template)
-      const frameOrigin = viewLayout.frameAxis?.type === 'continuous' || viewLayout.frameAxis?.type === 'infinite'
-        ? page.frameStart
-        : context.template.defaults.frameOrigin
-      const model = buildTemplateGridOverlayRenderModel(context.template, region, {
-        paperTracks: context.paperTracks,
-        timelineLanes: context.timelineLanes,
-        durationFrames: page.frameEnd - page.frameStart + 1,
-        frameOrigin,
-        pageFrameStart: page.frameStart,
-        layoutOverrides: context.project.sheetView.layoutOverrides,
-      })
-      if (!model) continue
-      for (const band of model.backgroundBands) {
-        const rect = projectedPixelRect(context, band.rect, offsetY)
-        ctx.globalAlpha = band.opacity
-        ctx.fillStyle = band.color
-        ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
-      }
-    }
-  }
-  ctx.globalAlpha = 1
   return ctx.getImageData(0, 0, context.width, context.height)
 }
 
@@ -1174,14 +1159,14 @@ function drawCanvasPolygon(ctx: CanvasRenderingContext2D, points: Array<[number,
   ctx.fill()
 }
 
-function renderOverlayTrackLayer(context: SheetExportLayerContext): ImageData {
+function renderOverlayTrackLayer(context: SheetExportLayerContext, options: SheetImageExportOptions): ImageData {
   const canvas = createCanvas(context.width, context.height)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return blankTransparentImageData(context.width, context.height)
   for (const page of context.pages) {
     const offsetY = page.pageIndex * context.pageSize.heightPx
     const overlayItems = overlayPaperTrackRenderItems(context, page)
-    drawOverlayPaperTracks(ctx, context, overlayItems, offsetY)
+    drawOverlayPaperTracks(ctx, context, overlayItems, offsetY, exportPaperImageVisible(context, page, options))
     const flagItems = [
       ...overlayItems.map(item => overlayTrackFlagRenderItem(context, item)),
       ...stackGuideFlagRenderItemsForPage(context, page),
@@ -1197,6 +1182,7 @@ function drawOverlayPaperTracks(
   context: SheetExportLayerContext,
   items: OverlayPaperTrackRenderItem[],
   offsetY: number,
+  paperImageVisible: boolean,
 ) {
   for (const { column } of items) {
     const x = column.rect.x * context.pageSize.widthPx
@@ -1209,9 +1195,11 @@ function drawOverlayPaperTracks(
     ctx.strokeStyle = 'rgba(47, 80, 70, 0.72)'
     ctx.lineWidth = 1.2
     ctx.strokeRect(x, y, w, h)
+    const { fps, frameOrigin } = context.project.logicalSheet
+    const lineAt = gridRowLineAt(column, column.globalFrameStart - frameOrigin, fps, paperImageVisible)
     for (let row = 0; row <= column.frames.rowCount; row += 1) {
       const yy = y + (h * row) / column.frames.rowCount
-      ctx.lineWidth = overlayGridCanvasLineWidth(gridRowLineClassName(column, row))
+      ctx.lineWidth = overlayGridCanvasLineWidth(lineAt(row))
       ctx.beginPath()
       ctx.moveTo(x, yy)
       ctx.lineTo(x + w, yy)

@@ -1,6 +1,7 @@
 import { getSheetViewLayout, isTimelineProjectingSheetTemplateGridRegion, paperTrackDisplayRole, resolveSheetTemplateGridLayout, timingGroupKey, type NormalizedRect, type SheetPage, type SheetTimingRole } from '@xsheet-remap/core'
 import { overlayColumnsForPage } from './app-sheet-geometry'
 import type { SheetRenderModelContext, SheetRenderModelGeometry } from './sheetRenderModel'
+import { isPaperSheetTemplate } from './standardSheetTemplate'
 
 type TimingBlock = { first: number; last: number; x: number; y: number; width: number; rowHeight: number }
 
@@ -11,8 +12,7 @@ export function timingBlockRow(block: TimingBlock, frame: number): NormalizedRec
 function createTimingGridProjection(context: SheetRenderModelContext) {
   const { template, paperTracks, timelineLanes, displayFrameStart, displayDurationFrames } = context
   const paged = getSheetViewLayout(template).frameAxis?.type === 'paged'
-  const repeatCells = paged && template.templateKind !== 'digital-native' && !template.layoutMode?.endsWith('-digital')
-    && (template.page.isPhysical !== false || template.templateKind?.includes('paper') === true)
+  const repeatCells = paged && isPaperSheetTemplate(template)
   const grids = new Map<string, TimingBlock[]>()
   for (const region of template.regions) {
     if (!isTimelineProjectingSheetTemplateGridRegion(region) || (region.grid.role !== 'action' && region.grid.role !== 'cell')) continue

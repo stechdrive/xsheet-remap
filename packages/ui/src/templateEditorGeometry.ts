@@ -1,5 +1,6 @@
 import {
   isRenderableSheetTemplateGridRegion,
+  isTimelineProjectingSheetTemplateGridRegion,
   resolveSheetTemplateRegionCapabilities,
   resolveSheetTemplateGridLayout,
   resolveSheetTemplatePageSize,
@@ -17,7 +18,6 @@ import {
   type SheetTemplateLayoutResolveOptions,
   type SheetTemplateGrid,
   type SheetTemplateGridRole,
-  type SheetTemplateGridRowLabelRule,
   type SheetTemplateFieldDefinition,
   type SheetTemplateLineStyle,
   type SheetTemplateTextStyle,
@@ -28,6 +28,7 @@ import type { SheetSvgPageSize } from './sheetSvgTextGeometry'
 import { gridRoleLabel } from './templateEditing'
 import { columnLabelLayout, paperTrackHeaderLabel, paperTrackLabelLayout, type PaperTrackLabelLayout } from './columnLabelLayout'
 import { sheetGridHeaderGeometry } from './sheetGridHeaderGeometry'
+import { elapsedSecondsAtFrame, gridRowLineAt, intervalIndexAtBoundary } from './sheetTimeRuling'
 import { resolveTemplateFormCellMemoTarget, type TemplateMemoTargetRef } from './templateMemoTargets'
 import { buildSheetTemplateBranding, reserveSheetBrandingSpace, type SheetTemplateBranding } from './sheetTemplateBranding'
 
@@ -177,6 +178,9 @@ export type TemplateGridBackgroundBandRenderModel = {
 
 export interface TemplateGridOverlayOptions extends SheetGridLayoutOptions {
   pageFrameStart?: number
+  cutFrameOrigin?: number
+  fps?: number
+  paperImageVisible?: boolean
   renderWindow?: { top: number; bottom: number } | null
 }
 
@@ -218,13 +222,6 @@ export type TemplatePixelEdges = {
 }
 
 const TEMPLATE_GRID_HEADER_ROLE_ORDER: SheetTemplateGridRole[] = ['action', 'sound', 'cell', 'camera', 'frame-guide', 'count-table', 'other']
-
-const GRID_ROW_LINE_WEIGHT_ORDER = {
-  thin: 0,
-  regular: 1,
-  medium: 2,
-  strong: 3,
-} as const
 
 const ZERO_RADIUS: NormalizedPoint = { x: 0, y: 0 }
 
@@ -740,14 +737,6 @@ export function templateGridColumnFontSizePx(template: SheetTemplate): number {
   return 0.0065 * template.page.heightPx
 }
 
-export function gridRowLineClassName(grid: Pick<SheetTemplateGrid, 'majorLineEvery' | 'rowLineRules'>, row: number): string {
-  const weight = gridRowLineWeight(grid, row)
-  if (weight === 'strong') return 'gridLine gridLineStrong gridLineMajor'
-  if (weight === 'medium') return 'gridLine gridLineMedium'
-  if (weight === 'regular') return 'gridLine gridLineRegular'
-  return 'gridLine'
-}
-
 export function buildTemplateGridOverlayRenderModel(
   template: SheetTemplate,
   region: SheetTemplate['regions'][number],
@@ -760,16 +749,23 @@ export function buildTemplateGridOverlayRenderModel(
   const pageSize = layout.pageSize
   const frames = layout.frames
   const rows = visibleGridRows(layout, options.renderWindow)
+  const fps = Math.max(1, options.fps ?? template.defaults.fps)
+  const firstFrame = frames.frameStart + gridTimelineFrameOffset(template, region.grid, options.pageFrameStart)
+  const elapsedAtTop = firstFrame - (options.cutFrameOrigin ?? template.defaults.frameOrigin)
+  const timeline = isTimelineProjectingSheetTemplateGridRegion(region)
+  const printed = options.paperImageVisible === true
   const rowPaths = new Map<string, TemplateGridLineSegment[]>()
+  function addHorizontalLine(className: string, y: number, x1: number, x2: number) {
+    const segments = rowPaths.get(className) ?? []
+    segments.push({ x1, x2, y1: y, y2: y })
+    rowPaths.set(className, segments)
+  }
   const explicitPaths: TemplateGridPathRenderModel[] = []
   const hasExplicitLineRules = region.grid.lineRules !== undefined
   if (!hasExplicitLineRules) {
+    const lineAt = gridRowLineAt(region.grid, elapsedAtTop, fps, printed || !timeline)
     for (let row = rows.first; row <= rows.end; row += 1) {
-      const y = sheetGridRowY(layout, row)
-      const className = `${gridRowLineClassName(region.grid, row)} gridLineRow`
-      const segments = rowPaths.get(className) ?? []
-      segments.push({ x1: rect.x, y1: y, x2: rect.x + rect.w, y2: y })
-      rowPaths.set(className, segments)
+      addHorizontalLine(`${lineAt(row)} gridLineRow`, sheetGridRowY(layout, row), rect.x, rect.x + rect.w)
     }
   }
   const columnLines = [
@@ -777,7 +773,7 @@ export function buildTemplateGridOverlayRenderModel(
     layout.columns.at(-1) ? layout.columns.at(-1)!.x + layout.columns.at(-1)!.w : rect.x + rect.w,
   ]
   if (hasExplicitLineRules) {
-    for (const [ruleIndex, rule] of region.grid.lineRules!.entries()) {
+    for (const rule of region.grid.lineRules!) {
       const boundaryCount = rule.axis === 'row' ? frames.rowCount : Math.max(0, columnLines.length - 1)
       const indexes = gridLineRuleIndexes(rule, boundaryCount, rule.axis === 'row' ? rows : undefined)
       const orthogonalBoundaryCount = rule.axis === 'row' ? Math.max(0, columnLines.length - 1) : frames.rowCount
@@ -802,7 +798,6 @@ export function buildTemplateGridOverlayRenderModel(
         segments,
         style: normalizeTemplateLineStyle(rule.style, template.theme),
       })
-      void ruleIndex
     }
   }
   const columnPath = !hasExplicitLineRules && columnLines.length > 0
@@ -820,14 +815,18 @@ export function buildTemplateGridOverlayRenderModel(
     const minY = rect.y + normalizedFontSize
     const maxY = rect.y + rect.h - normalizedFontSize * 0.25
     const x = rule.xAnchor === 'end' ? rect.x + rect.w - xOffset : rect.x + xOffset
+    const interval = timeline && rule.every === template.defaults.fps ? fps : rule.every
     return Array.from({ length: Math.max(0, rows.end - rows.first + 1) }, (_, index) => {
       const row = rows.first + index
-      const text = gridRowLabelText(template, frames, row, rule)
-      if (text === null) return null
+      const elapsed = elapsedAtTop + row
+      const boundary = timeline ? elapsed : row
+      if ((rule.skipRowZero && row === 0) || intervalIndexAtBoundary(boundary - (rule.offset ?? 0), interval) === undefined) return null
+      const seconds = timeline ? elapsedSecondsAtFrame(elapsed, fps)
+        : Math.floor((frames.frameStart - template.defaults.frameOrigin + row) / rule.every)
       const y = clampNumber(sheetGridRowY(layout, row) + yOffset, minY, maxY)
       return {
         key: `label-${ruleIndex}-${row}`,
-        text,
+        text: String(seconds),
         x,
         y,
         textAnchor: rule.xAnchor === 'end' ? 'end' : 'start',
@@ -836,13 +835,24 @@ export function buildTemplateGridOverlayRenderModel(
     })
   }).filter((label): label is TemplateGridRowLabelRenderModel => label !== null) ?? []
   const frameNumbers = region.grid.role === 'action'
-    ? buildActionFrameNumberRenderModels(template, region.grid, layout, options)
+    ? buildActionFrameNumberRenderModels(layout, firstFrame, rows)
     : []
+  const showTimeTicks = printed && timeline && region.grid.role === 'cell'
+  const ruler = gridRulerEdge(layout, showTimeTicks)
+  if (showTimeTicks) {
+    for (let row = rows.first; row <= rows.end; row += 1) {
+      const elapsed = elapsedAtTop + row
+      const whole = intervalIndexAtBoundary(elapsed, fps) !== undefined
+      if (!whole && intervalIndexAtBoundary(elapsed, fps / 2) === undefined) continue
+      const className = whole ? 'gridLine gridLineStrong gridTimeTick' : 'gridLine gridLineMedium gridTimeTick'
+      addHorizontalLine(className, sheetGridRowY(layout, row), ruler.x, ruler.x + ruler.direction * (whole ? 14 : 7) / pageSize.widthPx)
+    }
+  }
   const secondCounters = region.grid.role === 'cell' && template.style?.secondCounter?.visible
-    ? buildSecondCounterRenderModels(template, region.grid, layout, options)
+    ? buildSecondCounterRenderModels(layout, elapsedAtTop, fps, rows, ruler)
     : []
   const bottomTrackLabels = buildBottomTrackLabelRenderModels(template, region.grid, layout)
-  const backgroundBands = buildSecondBandRenderModels(template, region.grid, layout, options)
+  const backgroundBands = buildSecondBandRenderModels(template, region.grid, layout, elapsedAtTop, fps, rows)
   return {
     regionId: region.regionId,
     role: region.grid.role,
@@ -878,18 +888,16 @@ function buildSecondBandRenderModels(
   template: SheetTemplate,
   grid: SheetTemplateGrid,
   layout: SheetGridLayout,
-  options: TemplateGridOverlayOptions,
+  elapsedAtTop: number,
+  fps: number,
+  rows: { first: number; end: number },
 ): TemplateGridBackgroundBandRenderModel[] {
   const theme = template.theme.paper.secondBands
   if (!theme.enabled || !['action', 'sound', 'cell', 'camera'].includes(grid.role)) return []
-  const framesPerSecond = Math.max(1, Math.round(template.defaults.fps))
-  const frameOffset = gridTimelineFrameOffset(template, grid, options.pageFrameStart)
   const bands: TemplateGridBackgroundBandRenderModel[] = []
   let bandStartRow: number | null = null
-  const rows = visibleGridRows(layout, options.renderWindow)
   for (let row = rows.first; row <= rows.end; row += 1) {
-    const frame = layout.frames.frameStart + frameOffset + row
-    const secondIndex = Math.floor((frame - template.defaults.frameOrigin) / framesPerSecond)
+    const secondIndex = elapsedSecondsAtFrame(elapsedAtTop + row, fps)
     const shaded = row < rows.end && normalizedModulo(secondIndex, 2) === 1
     if (shaded && bandStartRow === null) {
       bandStartRow = row
@@ -1068,35 +1076,10 @@ function buildTemplateGridHeaderRenderModel(
   }
 }
 
-function gridRowLineWeight(grid: Pick<SheetTemplateGrid, 'majorLineEvery' | 'rowLineRules'>, row: number): keyof typeof GRID_ROW_LINE_WEIGHT_ORDER {
-  if (grid.rowLineRules?.length) {
-    return grid.rowLineRules.reduce<keyof typeof GRID_ROW_LINE_WEIGHT_ORDER>((selected, rule) => {
-      if (rule.every <= 0) return selected
-      const offset = rule.offset ?? 0
-      if ((row - offset) % rule.every !== 0) return selected
-      return GRID_ROW_LINE_WEIGHT_ORDER[rule.weight] > GRID_ROW_LINE_WEIGHT_ORDER[selected] ? rule.weight : selected
-    }, 'thin')
-  }
-  return row % (grid.majorLineEvery ?? 999) === 0 ? 'strong' : 'thin'
-}
-
-function gridRowLabelText(template: SheetTemplate, frames: { frameStart: number; rowCount: number }, row: number, rule: SheetTemplateGridRowLabelRule): string | null {
-  if (rule.every <= 0) return null
-  if (rule.skipRowZero && row === 0) return null
-  const offset = rule.offset ?? 0
-  if ((row - offset) % rule.every !== 0) return null
-  if (rule.format === 'elapsed-seconds') {
-    const boundaryFrame = frames.frameStart + row - 1
-    return String(Math.floor((boundaryFrame - template.defaults.frameOrigin + 1) / rule.every))
-  }
-  return null
-}
-
 function buildActionFrameNumberRenderModels(
-  template: SheetTemplate,
-  grid: SheetTemplateGrid,
   layout: SheetGridLayout,
-  options: TemplateGridOverlayOptions,
+  firstFrame: number,
+  rows: { first: number; end: number },
 ): TemplateGridCounterRenderModel[] {
   const rightEdge = layout.columns.at(-1)
     ? layout.columns.at(-1)!.x + layout.columns.at(-1)!.w
@@ -1104,11 +1087,9 @@ function buildActionFrameNumberRenderModels(
   const x = rightEdge + 2 / layout.pageSize.widthPx
   const bottomInset = 3 / layout.pageSize.heightPx
   const fontSizePx = gridCounterFontSizePx(layout)
-  const frameOffset = gridTimelineFrameOffset(template, grid, options.pageFrameStart)
-  const rows = visibleGridRows(layout, options.renderWindow)
   return Array.from({ length: Math.max(0, rows.end - rows.first) }, (_, index) => {
     const row = rows.first + index
-    const frame = layout.frames.frameStart + frameOffset + row
+    const frame = firstFrame + row
     if (frame % 2 !== 0) return null
     return {
       key: `frame-${frame}-${row}`,
@@ -1121,30 +1102,36 @@ function buildActionFrameNumberRenderModels(
   }).filter((item): item is TemplateGridCounterRenderModel => item !== null)
 }
 
+function gridRulerEdge(layout: SheetGridLayout, fitTicks: boolean) {
+  const width = layout.pageSize.widthPx
+  const left = layout.columns[0]?.x ?? layout.rect.x
+  if (fitTicks && left * width < 16) {
+    const right = layout.rect.x + layout.rect.w
+    return { x: (1 - right) * width >= 16 ? right + 2 / width : left + 2 / width, direction: 1 }
+  }
+  return { x: left - 2 / width, direction: -1 }
+}
+
 function buildSecondCounterRenderModels(
-  template: SheetTemplate,
-  grid: SheetTemplateGrid,
   layout: SheetGridLayout,
-  options: TemplateGridOverlayOptions,
+  elapsedAtTop: number,
+  fps: number,
+  rows: { first: number; end: number },
+  ruler: ReturnType<typeof gridRulerEdge>,
 ): TemplateGridCounterRenderModel[] {
-  const leftEdge = layout.columns[0]?.x ?? layout.rect.x
-  const x = leftEdge - 2 / layout.pageSize.widthPx
   const bottomInset = 3 / layout.pageSize.heightPx
   const fontSizePx = gridSecondCounterFontSizePx(layout)
-  const frameOffset = gridTimelineFrameOffset(template, grid, options.pageFrameStart)
-  const framesPerSecond = Math.max(1, Math.round(template.defaults.fps))
-  const rows = visibleGridRows(layout, options.renderWindow)
   return Array.from({ length: Math.max(0, rows.end - rows.first) }, (_, index) => {
     const row = rows.first + index
-    const boundaryFrame = layout.frames.frameStart + frameOffset + row
-    const cumulativeFrames = boundaryFrame - template.defaults.frameOrigin + 1
-    if (cumulativeFrames <= 0 || cumulativeFrames % framesPerSecond !== 0) return null
+    const cumulativeFrames = elapsedAtTop + row + 1
+    const second = intervalIndexAtBoundary(cumulativeFrames, fps)
+    if (second === undefined || second <= 0) return null
     return {
       key: `second-${cumulativeFrames}-${row}`,
-      text: String(cumulativeFrames / framesPerSecond),
-      x,
+      text: String(second),
+      x: ruler.x,
       y: sheetGridRowY(layout, row + 1) - bottomInset,
-      textAnchor: 'end',
+      textAnchor: ruler.direction < 0 ? 'end' : 'start',
       fontSizePx,
     }
   }).filter((item): item is TemplateGridCounterRenderModel => item !== null)

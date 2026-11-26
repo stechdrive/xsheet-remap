@@ -160,6 +160,9 @@ export const GridOverlay = memo(function GridOverlay({
   durationFrames = template.defaults.durationFrames,
   frameOrigin = template.defaults.frameOrigin,
   pageFrameStart,
+  cutFrameOrigin,
+  fps,
+  paperImageVisible,
   layoutOverrides,
   showLines = true,
   showLabels = true,
@@ -171,14 +174,17 @@ export const GridOverlay = memo(function GridOverlay({
   durationFrames?: number
   frameOrigin?: number
   pageFrameStart?: number
+  cutFrameOrigin: number
+  fps: number
+  paperImageVisible: boolean
   layoutOverrides?: CutProject['sheetView']['layoutOverrides']
   showLines?: boolean
   showLabels?: boolean
 }) {
   const renderWindow = useContext(SheetRenderWindowContext)
   const model = useMemo(
-    () => buildTemplateGridOverlayRenderModel(template, region, { paperTracks, timelineLanes, durationFrames, frameOrigin, pageFrameStart, layoutOverrides, renderWindow }),
-    [durationFrames, frameOrigin, layoutOverrides, pageFrameStart, paperTracks, region, template, timelineLanes, renderWindow],
+    () => buildTemplateGridOverlayRenderModel(template, region, { paperTracks, timelineLanes, durationFrames, frameOrigin, pageFrameStart, cutFrameOrigin, fps, paperImageVisible, layoutOverrides, renderWindow }),
+    [durationFrames, frameOrigin, layoutOverrides, pageFrameStart, cutFrameOrigin, fps, paperImageVisible, paperTracks, region, template, timelineLanes, renderWindow],
   )
   return model ? <GridOverlayLayer model={model} showLines={showLines} showLabels={showLabels} /> : null
 })

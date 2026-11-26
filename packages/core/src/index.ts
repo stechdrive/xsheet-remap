@@ -478,6 +478,7 @@ export {
   getSheetTemplateVisiblePaperTracks,
   getSheetViewLayout,
   globalizeSheetHit,
+  hasStandardTimingRowLines,
   hitTestSheetTemplate,
   isInteractiveSheetTemplateGridRegion,
   isRenderableSheetTemplateGridRegion,

@@ -4,6 +4,7 @@ import { useCanvasKitPaper } from './useCanvasKitPaper'
 import { uiText } from './i18n';
 import { clampTextFontSizePx } from './sheetTextLayout';
 import { getSheetPageImage } from './sheetImages';
+import { isPaperSheetTemplate } from './standardSheetTemplate'
 import { rangeRectsForPage } from './sheetInteraction';
 import { isPointEventRangeForUi, rangePaperTracks, sameSheetHitCell } from './timingEditing';
 import { SheetSvgText } from './SheetSvgText';
@@ -163,6 +164,7 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
           />
           const isCalibrating = isCalibratingSheet
           const pageImage = getSheetPageImage(props.sheetView, props.runtimeSourceImageUrls, page.pageId, props.template)
+          const paperImageVisible = isPaperSheetTemplate(props.template) && props.showTemplate && Boolean(pageImage.imageUrl) && pageImage.settings.opacity > 0
           const strokeRenderItems = !isCalibrating && props.showAnnotations ? annotationStrokeRenderItemsByPage.get(page.pageId) ?? [] : []
           const textAnnotations = !isCalibrating && props.showAnnotations ? annotationTextRenderItemsByPage.get(page.pageId) ?? [] : []
           const activeOverlayTrack = !isCalibrating && activeOverlayPaperTrack
@@ -287,7 +289,9 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
                   {(showTemplateLines || showTemplateLabels) && <TemplateChrome template={props.template} paperTracks={templateTrackNames} timelineLanes={timelineLanes} durationFrames={displayDurationFrames} layoutOverrides={props.project.sheetView.layoutOverrides} showLines={showTemplateLines} showLabels={showTemplateLabels}
                     project={props.project} page={page} context={sheetRenderModelContext} editorHost={editorHost} />}
                   {(showTemplateLines || showTemplateLabels) && props.template.regions.filter(isRenderableSheetTemplateGridRegion).map(region => (
-                    <GridOverlay key={region.regionId} template={props.template} region={region} paperTracks={templateTrackNames} timelineLanes={timelineLanes} durationFrames={page.frameEnd - page.frameStart + 1} frameOrigin={isContinuousCanvas ? page.frameStart : props.template.defaults.frameOrigin} pageFrameStart={page.frameStart} layoutOverrides={props.project.sheetView.layoutOverrides} showLines={showTemplateLines} showLabels={showTemplateLabels} />
+                    <GridOverlay key={region.regionId} template={props.template} region={region} paperTracks={templateTrackNames} timelineLanes={timelineLanes} durationFrames={page.frameEnd - page.frameStart + 1} frameOrigin={isContinuousCanvas ? page.frameStart : props.template.defaults.frameOrigin} pageFrameStart={page.frameStart}
+                      cutFrameOrigin={props.project.logicalSheet.frameOrigin} fps={props.project.logicalSheet.fps} paperImageVisible={paperImageVisible}
+                      layoutOverrides={props.project.sheetView.layoutOverrides} showLines={showTemplateLines} showLabels={showTemplateLabels} />
                   ))}
                   {showInputContent && props.referenceProject && referenceRenderModelContext && (
                     <SheetRevisionReferenceLayer
@@ -316,6 +320,7 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
                     <OverlayPaperTrackLayer
                       context={sheetRenderModelContext}
                       page={page}
+                      paperImageVisible={paperImageVisible}
                       activePaperTrack={activeOverlayPaperTrack}
                       drag={overlayTrackDrag?.pageId === page.pageId ? overlayTrackDrag : null}
                     />

@@ -4446,7 +4446,7 @@ dependencies = [
 
 [[package]]
 name = "xsheet-remap"
-version = "0.1.885"
+version = "0.1.886"
 dependencies = [
  "tauri",
  "tauri-build",

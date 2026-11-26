@@ -3,6 +3,11 @@ import { digitalStandardSheetTemplate, standardA3SheetTemplate, withSheetTemplat
 
 const standardKinds = new WeakMap<SheetTemplate, 'paper' | 'digital' | null>()
 
+export function isPaperSheetTemplate(template: SheetTemplate): boolean {
+  return template.templateKind !== 'digital-native' && !template.layoutMode?.endsWith('-digital')
+    && (template.page.isPhysical !== false || template.templateKind?.includes('paper') === true)
+}
+
 /** Templates are immutable. Copies authored by the user have their own ID; also reject
  * externally edited definitions that retained a built-in ID. Logical track changes are data.
  */

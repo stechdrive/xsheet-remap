@@ -43,6 +43,13 @@ const STANDARD_24_FPS_ROW_LINE_RULES: SheetTemplateGridRowLineRule[] = [
   { every: 6, weight: 'regular' },
 ]
 
+/** Saved templates carry a copy of the standard ruling. Custom intervals and offsets are in frames. */
+export function hasStandardTimingRowLines(rules: readonly SheetTemplateGridRowLineRule[] | undefined): boolean {
+  return rules === STANDARD_24_FPS_ROW_LINE_RULES || (rules?.length === STANDARD_24_FPS_ROW_LINE_RULES.length
+    && STANDARD_24_FPS_ROW_LINE_RULES.every(standard => rules.some(rule =>
+      rule.every === standard.every && rule.weight === standard.weight && !rule.offset)))
+}
+
 const STANDARD_A3_TIMING_GRID_TYPOGRAPHY: SheetTemplateGridTypography = {
   cellFontSize: standardA3Pt(18),
   cellMinFontSize: standardA3Pt(6),

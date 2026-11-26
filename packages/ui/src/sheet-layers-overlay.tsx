@@ -2,7 +2,7 @@ import { paperTrackDisplayRole } from '@xsheet-remap/core'
 import { useEffect, useMemo, useRef } from 'react'
 import { type CutProject, type PaperTrack, type SheetPage, type SheetTemplate, type SheetTimingRole, updatePaperTrack } from '@xsheet-remap/core'
 import { uiText } from './i18n'
-import { gridRowLineClassName } from './templateEditorGeometry'
+import { gridRowLineAt } from './sheetTimeRuling'
 import { TooltipTarget } from './Tooltip'
 import { SheetSvgText } from './SheetSvgText'
 import { StatusHintSource } from './app-foundation'
@@ -24,11 +24,13 @@ export type OverlayPaperTrackDrag = {
 export function OverlayPaperTrackLayer({
   context,
   page,
+  paperImageVisible,
   activePaperTrack,
   drag,
 }: {
   context: SheetRenderModelContext
   page: SheetPage
+  paperImageVisible: boolean
   activePaperTrack: string | null
   drag: OverlayPaperTrackDrag | null
 }) {
@@ -37,12 +39,13 @@ export function OverlayPaperTrackLayer({
     <g className="overlayPaperTrackLayer">
       {items.map(({ track, column, label }) => {
         const isInputTarget = activePaperTrack === track.paperTrack
-        const frames = column.frames
-          const lines = []
-          for (let row = 0; row <= frames.rowCount; row += 1) {
-            const y = column.rect.y + (column.rect.h * row) / frames.rowCount
-            lines.push(<line key={`r${row}`} className={`overlayPaperTrackLine ${gridRowLineClassName(column, row)}`} x1={column.rect.x} x2={column.rect.x + column.rect.w} y1={y} y2={y} />)
-          }
+        const { fps, frameOrigin } = context.project.logicalSheet
+        const lineAt = gridRowLineAt(column, column.globalFrameStart - frameOrigin, fps, paperImageVisible)
+        const lines = []
+        for (let row = 0; row <= column.frames.rowCount; row += 1) {
+          const y = column.rect.y + (column.rect.h * row) / column.frames.rowCount
+          lines.push(<line key={`r${row}`} className={`overlayPaperTrackLine ${lineAt(row)}`} x1={column.rect.x} x2={column.rect.x + column.rect.w} y1={y} y2={y} />)
+        }
         return (
           <g key={`${track.paperTrack}:${column.regionId}`} className={isInputTarget ? 'overlayPaperTrack inputActive' : 'overlayPaperTrack inputInactive'}>
             <rect className="overlayPaperTrackColumn" x={column.rect.x} y={column.rect.y} width={column.rect.w} height={column.rect.h} />

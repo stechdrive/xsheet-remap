@@ -8,6 +8,7 @@ CLIPの形式処理はcelcodec **0.8.17**へ集約する。読み込み・プレ
 
 - 提供元コミット: `7027e4c4fcbce2852c8c316938c271ca7b987c85`
 - SHA-256: `81ed498165887427aa37032a7bb218b543a8e8c456ce2d3f05ff93836206388e`
+- [0.8.17の対応ソース](../vendor/celcodec-0.8.17-source.tar.gz)（MIT、SHA-256 `bf62ce66c4fd17e38a7fca5fc987be345e5e11e316627b5b75e267375c62a2dc`）。展開したディレクトリで `npm ci --ignore-scripts`、`npm run build` の順に実行すると同梱版のJSと型定義を再生成できる。
 - ライブラリ配布内容: 公開JS・型・manifest・README・ライセンス・クレジットの250ファイル。CLIPや採取資料は含まない。
 
 [固定依存の監査](../tools/checks/vendor-celcodec.mjs)がmanifest・lock・tarballの版、hash、ファイル一覧を検査する。symlinkや兄弟checkoutへの依存には切り替えない。

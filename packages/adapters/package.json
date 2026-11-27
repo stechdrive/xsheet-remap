@@ -1,6 +1,6 @@
 {
   "name": "@xsheet-remap/adapters",
-  "version": "0.1.886",
+  "version": "0.1.887",
   "private": true,
   "type": "module",
   "main": "src/index.ts",
@@ -24,5 +24,5 @@
     "qrcode-generator": "2.0.4",
     "sql.js": "1.15.1"
   },
-  "license": "MIT"
+  "license": "GPL-3.0-or-later"
 }

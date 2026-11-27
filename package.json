@@ -1,6 +1,6 @@
 {
   "name": "xsheet-remap",
-  "version": "0.1.886",
+  "version": "0.1.887",
   "private": true,
   "type": "module",
   "engines": {
@@ -173,7 +173,7 @@
       "minimatch": "11.0.4"
     }
   },
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "allowScripts": {
     "esbuild@0.28.1": true,
     "protobufjs": false

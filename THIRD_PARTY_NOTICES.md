@@ -1,7 +1,9 @@
 # Third-Party Notices
 
-This project is licensed under the MIT License. It also uses third-party
-packages and assets under their own licenses. Both applications provide the
+Copyright (c) 2026 stechdrive. xsheet-remap is licensed under the
+[GNU General Public License](LICENSE), version 3 or (at your option) any later
+version published by the Free Software Foundation (`GPL-3.0-or-later`).
+Third-party packages and assets have their own licenses. Both applications provide the
 project license, dependency versions, full license texts and source locations
 under Help → Licenses and acknowledgements (「ライセンス・謝辞」).
 The dependency notices are embedded in the applications; separate license files
@@ -29,7 +31,7 @@ are shared without removing component-specific copyright notices.
 | pako 2.1.0 | MIT AND Zlib | Compression used by ag-psd; licenses reproduced below |
 | LINE Seed JP via `@fontsource/line-seed-jp` | OFL-1.1 | Bundled UI font files and extracted vertical glyph outlines (copyright LY Corporation) |
 | sql.js 1.15.1 / SQLite | MIT / Public domain | Direct CLIP database editing |
-| celcodec 0.8.17 | MIT | CLIP parsing, material restoration and document editing |
+| celcodec 0.8.17 | MIT | CLIP parsing, material restoration and document editing. [Corresponding source](vendor/celcodec-0.8.17-source.tar.gz) |
 
 ## Transitive Dependencies
 

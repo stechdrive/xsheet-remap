@@ -172,4 +172,4 @@ ZIPには`xsheet-remap.exe`、`xsheet-corrector.exe`、SmartScreenの案内`READ
 
 ## ライセンス
 
-このリポジトリの自作コードと自作ドキュメントはMIT Licenseです。第三者依存パッケージ、フォント、同梱ランタイムはそれぞれのライセンスに従います。両アプリの「ヘルプ」→「ライセンス・謝辞」で、ライブラリ名を検索し、著作権表示・ライセンス全文・出典を確認できます。概要は[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)を参照してください。
+このリポジトリの自作コードと自作ドキュメントは [GPL-3.0-or-later](LICENSE) で配布します。第三者依存パッケージ、フォント、同梱ランタイムはそれぞれのライセンスに従います。両アプリの「ヘルプ」→「ライセンス・謝辞」で、ライブラリ名を検索し、著作権表示・ライセンス全文・出典を確認できます。概要は[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)を参照してください。

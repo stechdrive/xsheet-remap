@@ -1,6 +1,6 @@
 {
   "name": "@xsheet-remap/sheet-corrector",
-  "version": "0.1.886",
+  "version": "0.1.887",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,5 +16,5 @@
     "build": "npm run build:portable",
     "build:portable": "npm run tauri:build"
   },
-  "license": "MIT"
+  "license": "GPL-3.0-or-later"
 }

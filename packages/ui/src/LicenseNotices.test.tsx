@@ -7,7 +7,11 @@ afterEach(cleanup)
 describe('in-app licenses', () => {
   it('shows the application license and searches the actual dependency version and complete notice', async () => {
     render(<LicenseNotices />)
-    expect(screen.getByText(/Copyright \(c\) 2026 stechdrive/)).toBeTruthy()
+    const project = screen.getByText('本アプリのライセンス（GPL-3.0-or-later）').closest('details')!
+    fireEvent.click(within(project).getByText(/本アプリのライセンス/))
+    expect(within(project).getByText('Copyright (c) 2026 stechdrive')).toBeTruthy()
+    expect(await within(project).findByText(/END OF TERMS AND CONDITIONS/)).toBeTruthy()
+    expect(within(project).getByRole('link', { name: 'ソースコード' }).getAttribute('href')).toBe('https://github.com/stechdrive/xsheet-remap')
     const search = await screen.findByRole('searchbox', { name: 'ライブラリ名・ライセンスで検索' })
     fireEvent.change(search, { target: { value: 'sql.js' } })
     expect(screen.getByText('1.15.1 · MIT')).toBeTruthy()

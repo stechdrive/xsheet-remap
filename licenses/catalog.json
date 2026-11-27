@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "inputs": {
-    "apps/desktop/src-tauri/Cargo.toml": "f72ecc9c43efd5c22c5488a5001a19cfb34369259a818a425492ad30ec023855",
+    "apps/desktop/src-tauri/Cargo.toml": "1a33731dce57ba7f79abb4672cba3df40c7d3aa73526031154f40595d2cb2d63",
     "apps/desktop/src-tauri/Cargo.lock": "725e466873235350c72dbbb32a8ab97d260b9784c9893ad028b0846b9cc3f2bd",
-    "apps/sheet-corrector/src-tauri/Cargo.toml": "3c8c986bee9cdc08cd23b84ba31ce30ebc7b949c31ead5584dc9fbdd521fdc9f",
+    "apps/sheet-corrector/src-tauri/Cargo.toml": "f03d37b4f79fa1df3da912e173051a68f58fcee933633b8fb76bbafc6d21b663",
     "apps/sheet-corrector/src-tauri/Cargo.lock": "6183ec9d7edaabfc75731851fb8e9b2c43fc24d5285c7f24452fdd90baba29ae",
-    "native/desktop-runtime/Cargo.toml": "107dcff05533cf64097c60b803ecad745dbae22abb136f7f5050a8aee01bf03e",
+    "native/desktop-runtime/Cargo.toml": "84bf26f0fecd68bec37a61c21f1f7056c2ff8b31d173aa8871ef3db4e1b9eee5",
     "licenses/supplemental.json": "bef83db2cb99b07a67fe362099d930daac9efe0e3a64a4da6d3b0be5cfd3d5a0",
     "licenses/upstream/qrcode-generator-mit.txt": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c",
     "licenses/upstream/onnxruntime-license.txt": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",

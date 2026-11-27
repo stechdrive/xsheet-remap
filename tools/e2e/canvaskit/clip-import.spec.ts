@@ -16,7 +16,8 @@ const plan: ClipRegistrationPlan = {
     { id: 'skip', path: ['別の工程'], name: '不要', cels: [{ name: '4' }] },
   ], timelines: [
     { id: 'c1', name: 'C001', fps: 24, duration: 84, tracks: [
-      { folderId: 'long', frames: [{ frame: 0, value: '001' }, { frame: 30, value: '001' }, { frame: 34, value: null }, { frame: 38, value: '001' }, { frame: 54, value: '2' }, { frame: 66, value: '2' }] },
+      { folderId: 'long', frames: [{ frame: 0, value: '001' }, { frame: 30, value: '001' }, { frame: 34, value: null }, { frame: 38, value: '001' }, { frame: 54, value: '2' }, { frame: 66, value: '2' }],
+        labels: [{ frame: 30, kind: 'reverse' }, { frame: 32, kind: 'inbetween' }, { frame: 36, kind: 'reverse' }] },
       { folderId: 'short', frames: [{ frame: 2, value: '3' }] },
     ] },
     { id: 'c2', name: 'C002', fps: 30, duration: 30, tracks: [
@@ -54,8 +55,12 @@ test('CLIP worker imports chosen folders as shared cuts, resets history, and pre
   await page.screenshot({ path: info.outputPath('clip-import-selection.png') })
   await activateControl(page, dialog.getByRole('button', { name: 'タイムシートに読み込む' }))
   await expect(dialog).toHaveCount(0)
-  const timing = (frame: number) => page.locator(`[data-timeline-event-role="action"][data-timeline-event-track="長いフォルダー名"][data-timeline-event-frame="${frame}"] .eventText`)
+  const event = (frame: number) => page.locator(`[data-timeline-event-role="action"][data-timeline-event-track="長いフォルダー名"][data-timeline-event-frame="${frame}"]`)
+  const timing = (frame: number) => event(frame).locator('.eventText')
   await expect(timing(1)).toHaveText('001')
+  await expect(event(1).locator('.eventReverseSymbol')).toHaveCount(0)
+  await expect(event(3).locator('.eventInbetweenSymbol')).toHaveCount(1)
+  await expect(event(7).locator('.eventReverseSymbol')).toHaveCount(1)
   await expect(timing(9)).toHaveText('001')
   await expect(timing(-29)).toHaveText('001')
   await expect(timing(25)).toHaveText('2')
@@ -101,7 +106,9 @@ test('CLIP worker imports chosen folders as shared cuts, resets history, and pre
   const projects = document.cuts.map(cut => activeCutProjectFromDocument({ ...document, activeCutId: cut.cutId }))
   expect(projects.map(project => [project.logicalSheet.fps, project.logicalSheet.durationFrames])).toEqual([[24, 24], [30, 30]])
   expect(projects[0].logicalSheet.workRange).toEqual({ preRollFrames: 30, postRollFrames: 13, showPreRoll: false, showPostRoll: false })
-  expect(projects[0].logicalSheet.events.filter(event => event.paperTrack === '長いフォルダー名').map(event => event.frame)).toEqual([-29, 1, 5, 9, 25, 37])
+  expect(projects[0].logicalSheet.events.filter(event => event.paperTrack === '長いフォルダー名').map(event => [event.frame, event.valueKind])).toEqual([
+    [-29, 'cell'], [1, 'cell'], [3, 'inbetween'], [5, 'blank'], [7, 'reverse'], [9, 'cell'], [25, 'cell'], [37, 'cell'],
+  ])
   expect(projects[0].logicalSheet.events.find(event => event.paperTrack === '長いフォルダー名' && event.frame === 1)?.keyId).toBe(projects[1].logicalSheet.events.find(event => event.paperTrack === '長いフォルダー名' && event.frame === 7)?.keyId)
   const state = document.clipDocument!, target = state.targets.find(target => projects[1].cspTrackSlots.some(slot => slot.slotId === target.slotId && slot.paperTrack === '長いフォルダー名'))!
   expect(state.nodes.find(node => node.id === target.folderId)?.name).toBe('長いフォルダー名')
@@ -118,6 +125,8 @@ test('CLIP worker imports chosen folders as shared cuts, resets history, and pre
   await expect(timing(-29)).toHaveCount(0)
   await expect(timing(25)).toHaveCount(0)
   await setDummyVisible(true)
+  await expect(event(3).locator('.eventInbetweenSymbol')).toHaveCount(1)
+  await expect(event(7).locator('.eventReverseSymbol')).toHaveCount(1)
   await expect(timing(-29)).toHaveText('001')
   await expect(timing(25)).toHaveText('2')
   await expect(timing(37)).toHaveText('2')

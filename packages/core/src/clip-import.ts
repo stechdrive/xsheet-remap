@@ -1,9 +1,9 @@
 import type { CutGroupProjectDocument, CutProject, ExportTrackFrame, PaperTrack, SheetTimingRole } from './types'
 import { NULL_CELL_KEY_ID } from './types'
-import { reconcileCspTrackSlots, defaultCorrectionLayerId } from './project-shared'
+import { reconcileCspTrackSlots, defaultCorrectionLayerId, timingSpecialMarkerKeyId } from './project-shared'
 import { updateLogicalSheetSettings } from './project-export'
 import { alphabeticTrackLabel } from './sheet-template'
-import { normalizeClipName } from './clip-export'
+import { normalizeClipName, type ClipTrackLabel } from './clip-export'
 import { logicalSheetWorkRange } from './logical-sheet'
 import { activeCutProjectFromDocument, addBlankSharedCutToProjectDocument, updateActiveCutProjectInDocument } from './project-documents'
 
@@ -17,6 +17,8 @@ export interface ClipImportNode {
   expanded?: boolean
   children: ClipImportNode[]
 }
+/** A trimmed clip may expose a held cel at its start without assigning that cel on the frame. */
+export interface ClipImportTrackLabel extends ClipTrackLabel { coversHeldCel?: true }
 export interface ClipImportTimeline {
   id: string
   name: string
@@ -24,7 +26,28 @@ export interface ClipImportTimeline {
   startFrame: number
   endFrame: number
   /** Frames are relative to startFrame, including negative and post-playback keys. */
-  tracks: { layerId: string; frames: ExportTrackFrame[]; error?: string }[]
+  tracks: {
+    layerId: string
+    frames: ExportTrackFrame[]
+    /** Recognized native ticks in frame order, including those hidden by an explicit cel. */
+    labels?: ClipImportTrackLabel[]
+    error?: string
+  }[]
+}
+
+/** Keep the underlying CLIP exposures in the source even when a tick occupies their sheet row. */
+export function* clipSheetEntries(track?: ClipImportTimeline['tracks'][number]): Generator<ExportTrackFrame | ClipTrackLabel> {
+  if (!track) return
+  const labels = track.labels ?? []
+  let index = 0
+  for (const key of track.frames) {
+    while (index < labels.length && labels[index].frame < key.frame) yield labels[index++]
+    if (labels[index]?.frame === key.frame) {
+      const label = labels[index++]
+      yield key.value === null || label.coversHeldCel ? label : key
+    } else yield key
+  }
+  while (index < labels.length) yield labels[index++]
 }
 export interface ClipImportData {
   layers?: import('./clip-document').ClipLayerNode[]
@@ -135,13 +158,13 @@ function applyClipFrames(project: CutProject, data: ClipImportData, timeline: Cl
   let firstFrame = 0, lastFrame = duration - 1
   const keyIdFor = idSequence('key', nextKeys.map(key => key.keyId)), eventIdFor = idSequence('event', events.map(event => event.eventId)), bindingIdFor = idSequence('binding', bindings.map(binding => binding.bindingId))
   for (const column of options.columns) {
-    const item = { name: column.name.trim(), frames: timeline.tracks.find(track => track.layerId === column.layerId)?.frames ?? [] }
+    const name = column.name.trim()
     const source = timeline.tracks.find(track => track.layerId === column.layerId)
-    if (source?.error) throw new Error(`${item.name}: ${source.error}`)
-    const slot = project.cspTrackSlots.find(slot => slot.paperTrack === item.name && slot.correctionLayerId === defaultCorrectionLayerId(project))!
+    if (source?.error) throw new Error(`${name}: ${source.error}`)
+    const slot = project.cspTrackSlots.find(slot => slot.paperTrack === name && slot.correctionLayerId === defaultCorrectionLayerId(project))!
     const keys = new Map(bindings.filter(binding => binding.slotId === slot.slotId).map(binding => [binding.cspCellName, binding.keyId]))
     let previousFrame = -Infinity
-    for (const frame of item.frames) {
+    for (const frame of clipSheetEntries(source)) {
       if (!Number.isSafeInteger(frame.frame) || frame.frame <= previousFrame) throw new Error('セル指定の順序または読み込み範囲が不正です。')
       previousFrame = frame.frame
       firstFrame = Math.min(firstFrame, frame.frame)
@@ -149,14 +172,18 @@ function applyClipFrames(project: CutProject, data: ClipImportData, timeline: Cl
       if (lastFrame - firstFrame + 1 > 1_000_000) throw new Error('ダミーコマを含むセル指定の範囲が広すぎます。')
       const targetFrame = project.logicalSheet.frameOrigin + frame.frame
       if (!Number.isSafeInteger(targetFrame)) throw new Error('セル指定の読み込み位置が範囲外です。')
+      if ('kind' in frame) {
+        events.push({ eventId: eventIdFor(), paperTrack: name, frame: targetFrame, keyId: timingSpecialMarkerKeyId(frame.kind), sheetRole: options.role, source: 'import', valueKind: frame.kind })
+        continue
+      }
       let keyId = frame.value === null ? NULL_CELL_KEY_ID : keys.get(frame.value)
       if (!keyId) {
         keyId = keyIdFor()
         keys.set(frame.value!, keyId)
-        nextKeys.push({ keyId, paperTrack: item.name, sheetRole: options.role, displayLabel: frame.value!, paperToken: frame.value!, createdFrom: 'import' })
+        nextKeys.push({ keyId, paperTrack: name, sheetRole: options.role, displayLabel: frame.value!, paperToken: frame.value!, createdFrom: 'import' })
         bindings.push({ bindingId: bindingIdFor(), slotId: slot.slotId, keyId, cspCellName: frame.value!, materialState: 'unassigned' })
       }
-      events.push({ eventId: eventIdFor(), paperTrack: item.name, frame: targetFrame, keyId, sheetRole: options.role, source: 'import', valueKind: frame.value === null ? 'blank' : 'cell' })
+      events.push({ eventId: eventIdFor(), paperTrack: name, frame: targetFrame, keyId, sheetRole: options.role, source: 'import', valueKind: frame.value === null ? 'blank' : 'cell' })
     }
   }
   const workRange = logicalSheetWorkRange(project.logicalSheet)

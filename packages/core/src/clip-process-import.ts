@@ -1,6 +1,6 @@
 import { activeCutProjectFromDocument, addBlankSharedCutToProjectDocument, updateActiveCutProjectInDocument } from './project-documents'
-import { clipImportFolders, type ClipImportColumn, type ClipImportData, type ClipImportOptions } from './clip-import'
-import { createDefaultCspTrackSlots } from './project-shared'
+import { clipImportFolders, clipSheetEntries, type ClipImportColumn, type ClipImportData, type ClipImportOptions } from './clip-import'
+import { createDefaultCspTrackSlots, timingSpecialMarkerKeyId } from './project-shared'
 import { selectTimingProcess } from './process-timing'
 import { MAX_CORRECTION_LAYERS } from './project-constants'
 import { NULL_CELL_KEY_ID, type CorrectionLayer, type CutGroupProjectDocument } from './types'
@@ -85,12 +85,12 @@ export function importClipProcessTimelines(document: CutGroupProjectDocument, da
       const keys = [...project.logicalSheet.keys], bindings = [...project.bindings], events = [...project.logicalSheet.events]
       const boundByName = new Map(bindings.filter(binding => binding.slotId === slot.slotId).map(binding => [binding.cspCellName, binding.keyId]))
       let previous = -Infinity
-      for (const frame of source?.frames ?? []) {
+      for (const frame of clipSheetEntries(source)) {
         if (!Number.isSafeInteger(frame.frame) || frame.frame <= previous) throw new Error('セル指定の順序が不正です。')
         previous = frame.frame; minimum = Math.min(minimum, frame.frame); maximum = Math.max(maximum, frame.frame)
         if (maximum - minimum + 1 > 1_000_000) throw new Error('セル指定の範囲が広すぎます。')
-        let keyId = NULL_CELL_KEY_ID
-        if (frame.value !== null) {
+        let keyId = 'kind' in frame ? timingSpecialMarkerKeyId(frame.kind) : NULL_CELL_KEY_ID
+        if ('value' in frame && frame.value !== null) {
           const bound = boundByName.get(frame.value)
           if (bound) keyId = bound
           else {
@@ -102,7 +102,7 @@ export function importClipProcessTimelines(document: CutGroupProjectDocument, da
             keyId = key.keyId
           }
         }
-        events.push({ eventId: `clip_event_${crypto.randomUUID()}`, paperTrack: column.name, sheetRole: options.role, frame: project.logicalSheet.frameOrigin + frame.frame, keyId, valueKind: frame.value === null ? 'blank' : 'cell', source: 'import' })
+        events.push({ eventId: `clip_event_${crypto.randomUUID()}`, paperTrack: column.name, sheetRole: options.role, frame: project.logicalSheet.frameOrigin + frame.frame, keyId, valueKind: 'kind' in frame ? frame.kind : frame.value === null ? 'blank' : 'cell', source: 'import' })
       }
       project = { ...project, logicalSheet: { ...project.logicalSheet, keys, events }, bindings }
     }

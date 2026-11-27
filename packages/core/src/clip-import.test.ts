@@ -24,6 +24,23 @@ const data: ClipImportData = {
 const options = { timelineId: 'first', role: 'action' as const, columns: [{ layerId: 'bottom', name: 'A' }, { layerId: 'long', name: 'B' }, { layerId: 'duplicate', name: 'C' }] }
 
 describe('CLIP timeline import', () => {
+  it('merges sheet ticks with sparse cells by column and keeps marker-only pre/post-roll', () => {
+    const source: ClipImportData = { ...data, timelines: [{ ...data.timelines[0], startFrame: 40, endFrame: 64, tracks: [
+      { layerId: 'bottom', frames: [{ frame: 0, value: '口' }, { frame: 4, value: '口' }], labels: [
+        { frame: 0, kind: 'reverse' }, { frame: 2, kind: 'inbetween' }, { frame: 4, kind: 'inbetween' },
+      ] },
+      { layerId: 'long', frames: [{ frame: 0, value: null }], labels: [
+        { frame: -26, kind: 'reverse' }, { frame: 0, kind: 'inbetween' }, { frame: 25, kind: 'reverse' },
+      ] },
+    ] }] }
+    const project = importClipTimeline(createDefaultProject(), source, options)
+    const entries = (track: string) => project.logicalSheet.events.filter(e => e.paperTrack === track).map(e => [e.frame, e.valueKind])
+    expect(entries('A')).toEqual([[1, 'cell'], [3, 'inbetween'], [5, 'cell']])
+    expect(entries('B')).toEqual([[-25, 'reverse'], [1, 'inbetween'], [26, 'reverse']])
+    expect(project.logicalSheet.keys.map(k => k.displayLabel)).toEqual(['口'])
+    expect(project.logicalSheet.workRange).toMatchObject({ preRollFrames: 26, postRollFrames: 2 })
+  })
+
   it('walks bottom to top, gives duplicate/long folders short names, and retains source paths', () => {
     const project = createDefaultProject()
     expect(clipImportFolders(data.nodes).map(node => node.id)).toEqual(['bottom', 'long', 'duplicate'])

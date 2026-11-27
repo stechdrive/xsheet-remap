@@ -1,10 +1,32 @@
-import { validateClipDocument, type ClipCanvasSettings } from '@xsheet-remap/core'
+import { validateClipDocument, type ClipCanvasSettings, type ClipImportTimeline, type ExportTrackFrame } from '@xsheet-remap/core'
 import type { DocumentSession, EditOperation, LayerAttributes, TimelineView } from 'celcodec/document'
 import type { ClipRegistrationPlan } from '@xsheet-remap/core'
 import { flattenLayers } from './session'
 import { nativeAudio, nativeId, namespace } from './celcodec-plan'
 import { check } from './binary'
+import { appendTrackLabelEdits } from './track-labels'
 import type { ClipWriteOptions } from './writer'
+
+function reconcileImportedTiming(frames: ExportTrackFrame[], source?: ClipImportTimeline['tracks'][number]) {
+  const labels = new Map(source?.labels?.map(label => [label.frame, label]))
+  const managedFrames = new Set(labels.keys())
+  if (!source || !labels.size) return { keys: frames, managedFrames }
+  const sheet = new Map(frames.map(key => [key.frame, key.value]))
+  const underlying: ExportTrackFrame[] = []
+  for (const key of source.frames) {
+    const label = labels.get(key.frame)
+    if (!label) continue
+    if (key.value !== null && !label.coversHeldCel) {
+      // Keep a skipped native tick while a named assignment still hides it.
+      if (sheet.get(key.frame) != null) managedFrames.delete(key.frame)
+    } else if (!sheet.has(key.frame)) {
+      // A displayed tick can cover a blank or an implicit exposure boundary in the source mixer.
+      underlying.push(key)
+    }
+  }
+  const keys = underlying.length ? [...frames, ...underlying].sort((a, b) => a.frame - b.frame) : frames
+  return { keys, managedFrames }
+}
 
 /** Project edits are converted to public operations; native preservation belongs to celcodec. */
 export async function documentEdits(session: DocumentSession, options: ClipWriteOptions, canvas: ClipCanvasSettings, progress: (message: string) => void): Promise<EditOperation[]> {
@@ -60,22 +82,31 @@ export async function documentEdits(session: DocumentSession, options: ClipWrite
   const newAnimations = state.nodes.filter(node => node.kind === 'animation' && node.sourceLayerId === undefined)
   const times: { id: string; definition?: ClipRegistrationPlan['timelines'][number]; existing?: TimelineView }[] = session.document.timelines.map(time => ({ id: time.id, definition: options.plan.timelines.find(definition => definition.sourceTimelineId === time.id), existing: time }))
   for (const definition of options.plan.timelines.filter(time => !time.sourceTimelineId)) {
-    if (state.source && !definition.tracks.some(track => track.frames.length) && !definition.audio?.tracks.some(track => track.clips.length)) continue
+    if (state.source && !definition.tracks.some(track => track.frames.length || track.labels?.length) && !definition.audio?.tracks.some(track => track.clips.length)) continue
     const id = await nativeId(options.plan.projectId, `timeline:${definition.id}`)
     edits.push({ type: 'createTimeline', id, name: definition.name, fps: definition.fps, startFrame: 0, endFrame: definition.duration })
     times.push({ id, definition })
   }
   for (const { id, definition, existing } of times) {
     progress('タイムラインを作成しています: ' + (definition?.name ?? existing!.name))
-    if (existing && definition && (existing.fps !== definition.fps || existing.endFrame !== existing.startFrame + definition.duration))
+    const sourceTimeline = state.sourceTimelines?.find(timeline => timeline.id === id)
+    const importedTracks = new Map(sourceTimeline?.tracks.map(track => [track.layerId, track]))
+    const retimed = existing && definition && (existing.fps !== definition.fps || existing.endFrame !== existing.startFrame + definition.duration)
+    if (retimed)
       edits.push({ type: 'setTimeline', timelineId: id, fps: definition.fps, endFrame: existing.startFrame + definition.duration, timingPolicy: 'preserve-time' })
     for (const node of state.nodes.filter(node => node.kind === 'animation')) {
       const layerId = ids.get(node.id)!, target = definition?.tracks.find(track => track.folderId === node.id)
       if (target && !target.preserve) {
-        const keys = target.frames.map(key => ({ ...key }))
-        if (!existing?.tracks.some(track => track.layerId === layerId) && (!keys.length || keys[0].frame > 0)) keys.unshift({ frame: 0, value: null })
-        edits.push({ type: 'setCelKeys', timelineId: id, layerId, keys })
-        for (const label of target.labels ?? []) edits.push({ type: 'setTrackLabel', timelineId: id, layerId, ...label })
+        const track = existing?.tracks.find(item => item.kind === 2000 && item.layerId === layerId)
+        const imported = importedTracks.get(layerId)
+        const { keys, managedFrames } = reconcileImportedTiming(target.frames, imported)
+        const sameTiming = track && imported && !imported.error && !retimed
+          && imported.frames.length === keys.length && keys.every((key, i) => key.frame === imported.frames[i].frame && key.value === imported.frames[i].value)
+        if (!sameTiming) {
+          const needsBlank = !track && (!keys.length || keys[0].frame > 0)
+          edits.push({ type: 'setCelKeys', timelineId: id, layerId, keys: needsBlank ? [{ frame: 0, value: null }, ...keys] : keys })
+        }
+        appendTrackLabelEdits(edits, id, layerId, existing?.startFrame ?? 0, track, target.labels ?? [], managedFrames)
       } else if ((!existing || newAnimations.includes(node)) && !existing?.tracks.some(track => track.layerId === layerId))
         edits.push({ type: 'setCelKeys', timelineId: id, layerId, keys: [{ frame: 0, value: null }] })
     }

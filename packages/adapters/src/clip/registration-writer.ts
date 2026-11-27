@@ -4,6 +4,7 @@ import { flattenLayers } from './session'
 import { nativeAudio, nativeId, namespace } from './celcodec-plan'
 import { check } from './binary'
 import type { ClipWriteOptions } from './writer'
+import { appendTrackLabelEdits } from './track-labels'
 
 /** The application's managed registration names become UUIDs and explicit edits. */
 export async function registrationEdits(session: DocumentSession, options: ClipWriteOptions, canvas: ClipCanvasSettings, progress: (message: string) => void): Promise<EditOperation[]> {
@@ -46,11 +47,8 @@ export async function registrationEdits(session: DocumentSession, options: ClipW
       check(keys.every((key, i) => Number.isInteger(key.frame) && key.frame >= 0 && key.frame < time.duration && (!i || key.frame > keys[i - 1].frame)), 'セル指定の順序または値が不正です。')
       if (!keys.length || keys[0].frame > 0) keys.unshift({ frame: 0, value: null })
       edits.push({ type: 'setCelKeys', timelineId: id, layerId: animation, keys })
-      const oldTrack = existing?.tracks.find(track => track.layerId === animation)
-      for (const label of oldTrack?.labels ?? []) if ([1, 2].includes(label.type) && !label.name)
-        edits.push({ type: 'removeTrackLabel', trackId: oldTrack!.id, labelId: label.id })
-      for (const label of [...definition?.labels ?? []].sort((a, b) => a.frame - b.frame))
-        edits.push({ type: 'setTrackLabel', timelineId: id, layerId: animation, ...label })
+      const oldTrack = existing?.tracks.find(track => track.kind === 2000 && track.layerId === animation)
+      appendTrackLabelEdits(edits, id, animation, 0, oldTrack, definition?.labels ?? [])
     }
     if (time.audio) audioEdits.push({ type: 'replaceAudio', timelineId: id, audio: nativeAudio(time.audio), namespace: namespace(plan.projectId) })
   }

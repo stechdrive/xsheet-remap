@@ -4,6 +4,7 @@ import { ClipError } from 'celcodec'
 import type { LayerView } from 'celcodec/document'
 import { codecCall, codecMessage } from './material/celcodec'
 import { canvasSettings, openClipSession } from './session'
+import { readSheetTrackLabels } from './track-labels'
 
 export function readClip(SQL: SqlJsStatic, bytes: Uint8Array, fileName: string): Promise<ClipImportData> {
   return codecCall(async () => {
@@ -36,7 +37,8 @@ export function readClip(SQL: SqlJsStatic, bytes: Uint8Array, fileName: string):
               if (!Number.isSafeInteger(frame) || Math.abs(key.frame - frame) >= .001) throw new ClipError('UNSUPPORTED_FRACTIONAL_FRAME')
               return { ...key, frame }
             })
-            return { layerId: track.layerId, frames }
+            const labels = readSheetTrackLabels(session, track, time.startFrame, frames)
+            return { layerId: track.layerId, frames, ...(labels.length ? { labels } : {}) }
           }
           catch (error) {
             if (!(error instanceof ClipError) || ['resource-limit', 'cancelled'].includes(error.diagnostic.kind)) throw error

@@ -13,7 +13,8 @@ import { readClipLayerPreview } from './preview'
 import { ensureTrackLabelStorage } from './test-support/track-labels'
 import { addClipImages, addOverlayPaperTrack, createDefaultProject, createProjectDocumentFromCutProject, ensureClipDocument } from '@xsheet-remap/core'
 import { moveClipLayer, remapClipTracks, selectTimingProcess, sortClipCelsByName, suggestClipProcessColumns } from '@xsheet-remap/core'
-import { setLinkedTimingReferenceRange, timingForProcess, updateSheetKeyDisplayLabel } from '@xsheet-remap/core'
+import { clearEvent, setLinkedTimingReferenceRange, setTimingSpecialEvent, timingForProcess, updateSheetKeyDisplayLabel } from '@xsheet-remap/core'
+import { openClipSession } from './session'
 import { decodeProjectFileBytes, encodeProjectArchive } from '../projectArchive'
 
 const require = createRequire(import.meta.url)
@@ -35,6 +36,108 @@ function save(document: CutGroupProjectDocument, images = {}) { return writeClip
 function change(document: CutGroupProjectDocument, fn: (project: ReturnType<typeof activeCutProjectFromDocument>) => ReturnType<typeof activeCutProjectFromDocument>) { return updateActiveCutProjectInDocument(document, fn(activeCutProjectFromDocument(document))) }
 
 describe('editable CLIP document preservation', () => {
+  it.each(['action', 'cell'] as const)('round trips native ticks in %s, including held and repeated named cels, edits and an unselected cut', async role => {
+    const frames = [{ frame: 0, value: '目閉じ' }, { frame: 6, value: '目閉じ' }, { frame: 12, value: '002' }]
+    const ticks = [{ frame: 0, kind: 'reverse' }, { frame: 2, kind: 'inbetween' }, { frame: 6, kind: 'reverse' }, { frame: 8, kind: 'reverse' }, { frame: 20, kind: 'inbetween' }] as const
+    const plan: ClipRegistrationPlan = { ...legacy, folders: [{ ...legacy.folders[0], cels: [{ name: '目閉じ' }, { name: '002' }] }],
+      timelines: legacy.timelines.map(timeline => ({ ...timeline, tracks: [{ folderId: 'A', frames, labels: [...ticks] }] })) }
+    const generated = await writeLegacyClip(SQL, seed, { plan, canvas, images: {}, fit: 'crop' })
+    const fixture = new ClipContainer(SQL, generated.bytes)
+    let bytes: Uint8Array
+    try {
+      const first = fixture.rows('TimeLine')[0]
+      fixture.update('TimeLine', first.MainId, { StartFrame: 2 })
+      bytes = fixture.bytes()
+    } finally { fixture.close() }
+    const data = await readClip(SQL, bytes, 'ticks.clip'), folder = clipImportFolders(data.nodes)[0]
+    const time = data.timelines.find(item => item.startFrame === 2)!
+    const doc = openClipDocument(data, clipSourceDataUrl(bytes), { role, timelineIds: [time.id], columns: [{ layerId: folder.id, name: 'A' }] })
+    const write = (doc: CutGroupProjectDocument) => writeClip(SQL, seed, { plan: buildClipRegistrationPlan(doc, role), canvas, images: {}, fit: 'crop' })
+    expect((await write(doc)).bytes).toEqual(bytes)
+    const project = activeCutProjectFromDocument(doc), origin = project.logicalSheet.frameOrigin
+    expect(project.logicalSheet.events.map(e => [e.frame - origin, e.valueKind, e.sheetRole])).toEqual([
+      [-2, 'cell', role], [0, 'inbetween', role], [4, 'cell', role], [6, 'reverse', role], [10, 'cell', role], [18, 'inbetween', role],
+    ])
+    expect(project.logicalSheet.keys.map(key => key.displayLabel)).toEqual(['目閉じ', '002'])
+    let edited = clearEvent(project, 'A', origin, role)
+    edited = clearEvent(edited, 'A', origin + 6, role)
+    edited = setTimingSpecialEvent(edited, 'A', origin + 7, 'reverse', role)
+    edited = setTimingSpecialEvent(edited, 'A', origin + 18, 'reverse', role)
+    edited = setTimingSpecialEvent(edited, 'A', origin + 3, 'inbetween', role)
+    const archive = await encodeProjectArchive(updateActiveCutProjectInDocument(doc, edited))
+    const result = await write((await decodeProjectFileBytes(archive)).document)
+    const actual = openClipSession(SQL, result.bytes), original = openClipSession(SQL, bytes)
+    try {
+      for (const timeline of original.document.timelines) {
+        const before = timeline.tracks.find(t => t.layerId === folder.id)!
+        const after = actual.document.timelines.find(t => t.id === timeline.id)!.tracks.find(t => t.id === before.id)!
+        expect(actual.copyBinary(after.primary!)).toEqual(original.copyBinary(before.primary!))
+        expect(actual.copyBinary(after.secondary!)).toEqual(original.copyBinary(before.secondary!))
+        if (timeline.id === time.id) expect(after.labels.map(l => [l.frame, l.type])).toEqual([[0, 2], [5, 1], [6, 2], [9, 2], [20, 2]])
+        else expect(after.labels).toEqual(before.labels)
+      }
+    } finally { original.dispose(); actual.dispose() }
+    const reopened = await readClip(SQL, result.bytes, 'edited.clip')
+    const reopenedDoc = openClipDocument(reopened, clipSourceDataUrl(result.bytes), { role, timelineIds: [time.id], columns: [{ layerId: folder.id, name: 'A' }] })
+    const reopenedProject = activeCutProjectFromDocument(reopenedDoc)
+    expect(reopenedProject.logicalSheet.events.map(e => [e.frame - origin, e.valueKind])).toEqual([
+      [-2, 'cell'], [3, 'inbetween'], [4, 'cell'], [7, 'reverse'], [10, 'cell'], [18, 'reverse'],
+    ])
+    // Removing the repeated cel must not reveal the tick the sheet skipped there.
+    const cleared = await write(updateActiveCutProjectInDocument(reopenedDoc, clearEvent(reopenedProject, 'A', origin + 4, role)))
+    const clearedTrack = (await readClip(SQL, cleared.bytes, 'cleared.clip')).timelines.find(t => t.id === time.id)!.tracks.find(t => t.layerId === folder.id)!
+    expect(clearedTrack.labels?.some(l => l.frame === 4)).toBe(false)
+  })
+
+  it('edits a tick at a carried boundary without rebuilding a split native cel track', async () => {
+    const { original, folder, data } = await setup()
+    const session = openClipSession(SQL, original.bytes), timelineId = data.timelines[0].id
+    const track = session.document.timelines.find(t => t.id === timelineId)!.tracks.find(t => t.layerId === folder.id)!
+    let bytes: Uint8Array
+    try {
+      const plan = await session.planEdits([
+        { type: 'splitTrackClip', trackId: track.id, clipIndex: 0, frame: 9 },
+        { type: 'trimTrackClip', trackId: track.id, clipIndex: 1, startFrame: 11, endFrame: 24 },
+        { type: 'setTrackLabel', trackId: track.id, frame: 11, kind: 'inbetween' },
+      ])
+      expect(plan.allowed).toBe(true)
+      bytes = (await session.save(plan)).bytes
+    } finally { session.dispose() }
+    const parsed = await readClip(SQL, bytes, 'split.clip')
+    const document = openClipDocument(parsed, clipSourceDataUrl(bytes), { timelineIds: [timelineId], role: 'action', columns: [{ layerId: folder.id, name: 'A' }] })
+    const project = activeCutProjectFromDocument(document), frame = project.logicalSheet.frameOrigin + 11
+    expect(project.logicalSheet.events.filter(e => e.frame === frame).map(e => e.valueKind)).toEqual(['inbetween'])
+    const saved = await save(change(document, p => setTimingSpecialEvent(p, 'A', frame, 'reverse', 'action')))
+    const before = openClipSession(SQL, bytes), after = openClipSession(SQL, saved.bytes)
+    try {
+      const source = before.document.timelines[0].tracks.find(t => t.id === track.id)!
+      const output = after.document.timelines[0].tracks.find(t => t.id === track.id)!
+      expect(after.copyBinary(output.primary!)).toEqual(before.copyBinary(source.primary!))
+      expect(after.copyBinary(output.secondary!)).toEqual(before.copyBinary(source.secondary!))
+      expect(output.labels).toEqual([{ ...source.labels[0], type: 2 }])
+    } finally { before.dispose(); after.dispose() }
+  })
+
+  it('round trips a marker-only first frame and preserves ticks an older project never imported', async () => {
+    const plan: ClipRegistrationPlan = { ...legacy, timelines: [{ ...legacy.timelines[0],
+      tracks: [{ folderId: 'A', frames: [], labels: [{ frame: 0, kind: 'inbetween' }, { frame: 4, kind: 'reverse' }] }] }] }
+    const source = await writeClip(SQL, seed, { plan, canvas, fit: 'crop', images: {} })
+    const parsed = await readClip(SQL, source.bytes, 'ticks.clip'), folder = clipImportFolders(parsed.nodes)[0]
+    const options = { timelineIds: [parsed.timelines[0].id], role: 'action' as const, columns: [{ layerId: folder.id, name: 'A' }] }
+    const doc = openClipDocument(parsed, clipSourceDataUrl(source.bytes), options)
+    expect(activeCutProjectFromDocument(doc).logicalSheet.events.map(e => [e.frame, e.valueKind])).toEqual([[1, 'inbetween'], [5, 'reverse']])
+    const cleared = await save(change(doc, p => clearEvent(p, 'A', 1, 'action')))
+    const current = (await readClip(SQL, cleared.bytes, 'cleared.clip')).timelines[0].tracks.find(t => t.layerId === folder.id)!
+    expect(current.frames).toEqual([{ frame: 0, value: null }])
+    expect(current.labels).toEqual([{ frame: 4, kind: 'reverse' }])
+    const legacyData = structuredClone(parsed)
+    for (const track of legacyData.timelines[0].tracks) delete track.labels
+    const oldDoc = openClipDocument(legacyData, clipSourceDataUrl(source.bytes), options)
+    const extended = await save(change(oldDoc, p => setTimingSpecialEvent(p, 'A', 9, 'inbetween', 'action')))
+    const track = (await readClip(SQL, extended.bytes, 'extended.clip')).timelines[0].tracks.find(t => t.layerId === folder.id)!
+    expect(track.labels).toEqual([{ frame: 0, kind: 'inbetween' }, { frame: 4, kind: 'reverse' }, { frame: 8, kind: 'inbetween' }])
+  })
+
   it('keeps two separately registered drawings and their native timings byte-identical after linked sheet enclosure edits', async () => {
     const sources = [
       { id: 'base', process: '作画', cel: 'scan-original', frames: [0, 8], rgba: [240, 16, 32, 255] },

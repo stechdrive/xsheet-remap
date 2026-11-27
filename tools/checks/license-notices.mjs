@@ -112,7 +112,8 @@ export function generateLicenseCatalog(root, metadata) {
     components.push({ ...component, id: `asset:${asset.name}`, group: 'assets', textIds: files.map(file => addText(fs.readFileSync(path.join(root, 'licenses/upstream', file), 'utf8'))) })
   }
   for (const id of Object.keys(supplemental.packages)) if (!usedSupplemental.has(id)) throw new Error(`Stale supplemental license entry: ${id}`)
-  return { schemaVersion: 1, inputs: inputIdentity(root, supplemental, npmPackages),
+  const projectLicenseTextId = addText(fs.readFileSync(path.join(root, 'LICENSE'), 'utf8'))
+  return { schemaVersion: 2, inputs: inputIdentity(root, supplemental, npmPackages), projectLicenseTextId,
     nativePackages: components.filter(component => component.group === 'windows').map(component => component.id), components, texts }
 }
 
@@ -120,10 +121,14 @@ export function checkLicenseCatalog(root, catalog = readJson(path.join(root, 'li
   const supplemental = readJson(path.join(root, 'licenses/supplemental.json'))
   const packages = runtimeNpmPackages(readJson(path.join(root, 'package-lock.json')))
   const expected = inputIdentity(root, supplemental, packages)
-  if (catalog.schemaVersion !== 1 || JSON.stringify(catalog.inputs) !== JSON.stringify(expected)) {
+  if (catalog.schemaVersion !== 2 || JSON.stringify(catalog.inputs) !== JSON.stringify(expected)) {
     throw new Error('License catalog is stale; review dependencies and run node tools/checks/license-notices.mjs --update')
   }
-  const ids = new Set(), referenced = new Set()
+  const projectText = normalize(fs.readFileSync(path.join(root, 'LICENSE'), 'utf8'))
+  if (catalog.projectLicenseTextId !== hash(projectText) || catalog.texts[catalog.projectLicenseTextId] !== projectText) {
+    throw new Error('Missing or modified project license text')
+  }
+  const ids = new Set(), referenced = new Set([catalog.projectLicenseTextId])
   for (const component of catalog.components) {
     if (!component.id || ids.has(component.id) || !component.name || !component.version || !component.license || !component.textIds?.length) throw new Error('Invalid or duplicate license component')
     ids.add(component.id)

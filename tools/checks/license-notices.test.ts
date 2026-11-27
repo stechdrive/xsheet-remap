@@ -10,10 +10,12 @@ describe('embedded license catalog', () => {
   it('matches the installed runtime notices, native locks and bundled assets', () => {
     expect(checkLicenseCatalog(root, catalog).components).toBe(catalog.components.length)
     const ids = catalog.components.map((item: { id: string }) => item.id)
-    expect(ids).toContain('npm:celcodec@0.8.17')
+    expect(catalog.components.find((item: { name: string }) => item.name === 'celcodec')).toMatchObject({ id: 'npm:celcodec@0.10.0', license: 'GPL-3.0-or-later' })
     expect(ids).not.toContain('npm:celcodec-legacy@0.2.0')
   })
   it('rejects missing or modified license text, a stale dependency snapshot and missing source information', () => {
+    const wrongProject = { ...catalog, projectLicenseTextId: catalog.components.find((item: { name: string }) => item.name === 'sql.js').textIds[0] }
+    expect(() => checkLicenseCatalog(root, wrongProject)).toThrow(/project license text/)
     const missingText = structuredClone(catalog)
     delete missingText.texts[missingText.components[0].textIds[0]]
     expect(() => checkLicenseCatalog(root, missingText)).toThrow(/license text/)

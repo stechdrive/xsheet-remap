@@ -31,7 +31,7 @@ are shared without removing component-specific copyright notices.
 | pako 2.1.0 | MIT AND Zlib | Compression used by ag-psd; licenses reproduced below |
 | LINE Seed JP via `@fontsource/line-seed-jp` | OFL-1.1 | Bundled UI font files and extracted vertical glyph outlines (copyright LY Corporation) |
 | sql.js 1.15.1 / SQLite | MIT / Public domain | Direct CLIP database editing |
-| celcodec 0.8.17 | MIT | CLIP parsing, material restoration and document editing. [Corresponding source](vendor/celcodec-0.8.17-source.tar.gz) |
+| celcodec 0.10.0 | GPL-3.0-or-later | CLIP parsing, material restoration and document editing. [Package with corresponding source](vendor/celcodec-0.10.0-78ee60458a5c.tgz) |
 
 ## Transitive Dependencies
 
@@ -376,13 +376,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## celcodec 0.8.17
+## celcodec 0.10.0
 
-Native CLIP containers, materials, BINC, timelines, audio and document writing
-are provided by celcodec. It consolidates MIT code from
+Copyright (c) 2025-2026 stechdrive. celcodec is licensed under
+[GPL-3.0-or-later](LICENSE). Its TypeScript source, build script, compiler
+configuration and third-party notices are included in the vendored package.
+The following MIT notice applies to the earlier code adapted from
 csp-paperback (9256c0326dcbb628ed8c601bf17253c3ca2300dd) and xsheet-remap
-(6fb67280fdebb2ecd93e0fd0e369b47b4f29a6e8). Format-research notices above are
-retained. See docs/celcodec.md and celcodec's THIRD_PARTY_NOTICES.md.
+(6fb67280fdebb2ecd93e0fd0e369b47b4f29a6e8).
 
 MIT License
 

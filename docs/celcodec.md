@@ -1,17 +1,18 @@
 # celcodecによるCLIP形式処理
 
-CLIPの形式処理はcelcodec **0.8.17**へ集約する。読み込み・プレビュー・保存は公開文書セッションと編集操作を使い、セル・工程・カットの規則、UI、履歴、Worker・WASM・フォントの初期化はこのアプリが担当する。
+CLIPの形式処理はcelcodec **0.10.0**へ集約する。読み込み・プレビュー・保存は公開文書セッションと編集操作を使い、セル・工程・カットの規則、UI、履歴、Worker・WASM・フォントの初期化はこのアプリが担当する。
 
 ## 固定した配布依存
 
-依存所有者は [packages/adapters/package.json](../packages/adapters/package.json)。`vendor/celcodec-0.8.17-81ed49816588.tgz` をリポジトリ内のfile依存として固定する。単独cloneから `npm ci --ignore-scripts` で導入でき、兄弟checkoutの変更や公開レジストリの更新に依存しない。
+依存所有者は [packages/adapters/package.json](../packages/adapters/package.json)。[celcodecの配布パッケージ](../vendor/celcodec-0.10.0-78ee60458a5c.tgz)をリポジトリ内のfile依存として固定する。単独cloneから `npm ci --ignore-scripts` で導入できる。
 
-- 提供元コミット: `7027e4c4fcbce2852c8c316938c271ca7b987c85`
-- SHA-256: `81ed498165887427aa37032a7bb218b543a8e8c456ce2d3f05ff93836206388e`
-- [0.8.17の対応ソース](../vendor/celcodec-0.8.17-source.tar.gz)（MIT、SHA-256 `bf62ce66c4fd17e38a7fca5fc987be345e5e11e316627b5b75e267375c62a2dc`）。展開したディレクトリで `npm ci --ignore-scripts`、`npm run build` の順に実行すると同梱版のJSと型定義を再生成できる。
-- ライブラリ配布内容: 公開JS・型・manifest・README・ライセンス・クレジットの250ファイル。CLIPや採取資料は含まない。
+- 提供元コミット: `1b0cb17d59bb994427b2cc002a7fa142698507fe`
+- SHA-256: `78ee60458a5ceaa036565773c9293afdcee0bb6c5e89981cba7c0edf4e046cbe`
+- ライセンスは `GPL-3.0-or-later`。379ファイルのパッケージに実行用JS・型定義と、それに対応するTypeScriptソース、`tsconfig.json`、ビルドスクリプトを同梱する。展開先で開発依存を入れると `npm run build` で再ビルドできる。
 
 [固定依存の監査](../tools/checks/vendor-celcodec.mjs)がmanifest・lock・tarballの版、hash、ファイル一覧を検査する。symlinkや兄弟checkoutへの依存には切り替えない。
+
+0.10.0のQuick Lookは、閉じたベクター線の終点から始点までを描画する。CSPで保存した3本の閉じ線について、各3点でQuick LookのPNGに線色が出ることを保存プレビューと照合した。同じ文書の無編集保存は入力とバイト一致した。
 
 ## 文書セッションとアプリの境界
 

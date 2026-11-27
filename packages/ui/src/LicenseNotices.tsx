@@ -6,7 +6,7 @@ type ComponentNotice = {
   id: string; group: string; name: string; version: string; license: string
   source: string; textIds: string[]; information?: string; links?: string[]
 }
-type LicenseData = { catalog: { components: ComponentNotice[]; texts: Record<string, string> }; acknowledgements: string; projectLicense: string }
+type LicenseData = { catalog: { components: ComponentNotice[]; texts: Record<string, string>; projectLicenseTextId: string }; acknowledgements: string }
 const groups = [['web', 'アプリのライブラリ'], ['assets', 'フォント・音声素材'], ['windows', 'Windows版の構成ライブラリ']] as const
 
 function ComponentLicense({ component, texts }: { component: ComponentNotice; texts: Record<string, string> }) {
@@ -40,7 +40,7 @@ export function LicenseNotices() {
         <summary>本アプリのライセンス（GPL-3.0-or-later）</summary>
         <p>Copyright (c) 2026 stechdrive</p>
         <p><a href="https://github.com/stechdrive/xsheet-remap" target="_blank" rel="noreferrer">ソースコード</a></p>
-        {data && <pre>{data.projectLicense}</pre>}
+        {data && <pre>{data.catalog.texts[data.catalog.projectLicenseTextId]}</pre>}
       </details>
       {!data && !error && <p role="status">ライセンスを読み込んでいます…</p>}
       {error && !data && <p role="alert">ライセンスを読み込めませんでした。<button type="button" onClick={() => { setError(false); setAttempt(value => value + 1) }}>再読み込み</button></p>}

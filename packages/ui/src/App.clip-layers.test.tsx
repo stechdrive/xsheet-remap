@@ -1,4 +1,5 @@
 import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import redPixel from '../../../tools/e2e/red-pixel.json' with { type: 'json' }
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RemapApp } from './App'
 import { clipImageDataUrl } from './clipImageImport'
@@ -8,7 +9,7 @@ import { dispatchInternalDrag } from './internalDrag'
 import { browserFileForObjectUrl } from '@xsheet-remap/adapters'
 
 vi.mock('./clipImageImport', () => ({ clipImageDataUrl: vi.fn() }))
-const imageUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='
+const imageUrl = `data:image/png;base64,${redPixel.base64}`
 beforeEach(() => { vi.mocked(clipImageDataUrl).mockResolvedValue(imageUrl); URL.createObjectURL = file => `blob:${(file as File).name}` })
 function setup() {
   render(<RemapApp />)

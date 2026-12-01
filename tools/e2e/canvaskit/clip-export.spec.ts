@@ -9,6 +9,7 @@ import { ClipContainer } from '../../../packages/adapters/src/clip/test-support/
 import { writeClip } from '../../../packages/adapters/src/clip/writer'
 import { readLayerPixels } from '../../../packages/adapters/src/clip/test-support/layers'
 import { png } from '../../../packages/adapters/src/clip/raster'
+import { referencePng, scanTga } from '../clip-image-fixtures'
 
 const require = createRequire(import.meta.url)
 const canvas = { width: 32, height: 24, dpi: 150, basisWidth: 24, basisHeight: 16, offsetX: 2, offsetY: -1 }
@@ -21,26 +22,27 @@ async function openClip(page: Page) {
 
 test('TGA and PNG tree images keep exact RGB and alpha through XSR and optional white keying', async ({ page }, info) => {
   const SQL = await initSqlJs({ wasmBinary: new Uint8Array(readFileSync(require.resolve('sql.js/dist/sql-wasm.wasm'))).buffer })
-  const header = Buffer.alloc(18)
-  header[2] = 10; header[12] = 3; header[14] = 2; header[16] = 32; header[17] = 8
-  // Bottom-up BGRA, with a repeat packet followed by raw pixels.
-  const tga = Buffer.concat([header, Buffer.from([
-    0x81, 56, 34, 12, 128, 0, 254, 255, 255, 255,
-    2, 255, 255, 255, 255, 254, 255, 255, 63, 255, 255, 255, 99,
-  ])])
-  const colors = [
-    [255, 255, 255, 255], [255, 255, 254, 63], [255, 255, 255, 99],
-    [12, 34, 56, 128], [12, 34, 56, 128], [255, 255, 254, 255],
-  ]
-  const reference = png({ width: 3, height: 2, channels: 4, data: Uint8Array.from(colors.flat()) })
+  const pngFile = { name: referencePng.fileName, mimeType: 'image/png', buffer: referencePng.bytes }
+  const tgaFile = { name: scanTga.fileName, mimeType: '', buffer: scanTga.bytes }
   await page.goto('./')
   await activateControl(page, page.getByRole('button', { name: 'CLIP組み立て', exact: true }))
   const picker = page.locator('.clipLayerPanel input[type=file]')
   await expect(picker).toHaveAttribute('accept', /\.tga/)
-  await picker.setInputFiles({ name: 'scan.TGA', mimeType: '', buffer: tga })
-  await expect(page.getByRole('treeitem', { name: 'scan', exact: true })).toBeVisible()
-  await picker.setInputFiles({ name: 'reference.png', mimeType: 'image/png', buffer: Buffer.from(reference) })
-  await expect(page.getByRole('treeitem', { name: 'reference', exact: true })).toBeVisible()
+  const scan = page.getByRole('treeitem', { name: scanTga.name, exact: true })
+  const reference = page.getByRole('treeitem', { name: referencePng.name, exact: true })
+  await picker.setInputFiles([pngFile, { ...tgaFile, buffer: scanTga.bytes.subarray(0, -1) }])
+  await expect(page.locator('.statusHint').filter({ hasText: /不正|読み込め|破損|切れ|失敗/ })).toBeVisible()
+  await expect(reference).toHaveCount(0)
+  await expect(scan).toHaveCount(0)
+  await picker.setInputFiles([pngFile, tgaFile])
+  await expect(reference).toBeVisible()
+  await expect(scan).toBeVisible()
+  await activateControl(page, page.getByRole('button', { name: '元に戻す', exact: true }))
+  await expect(reference).toHaveCount(0)
+  await expect(scan).toHaveCount(0)
+  await activateControl(page, page.getByRole('button', { name: 'やり直し', exact: true }))
+  await expect(reference).toBeVisible()
+  await expect(scan).toBeVisible()
 
   const saving = page.waitForEvent('download')
   await page.keyboard.press('Control+Shift+s')
@@ -72,15 +74,20 @@ test('TGA and PNG tree images keep exact RGB and alpha through XSR and optional 
     await expect(dialog).toHaveCount(0)
     const clip = new ClipContainer(SQL, new Uint8Array(readFileSync(saved)))
     try {
-      for (const name of ['scan', 'reference']) {
-        const layer = clip.rows('Layer').find(row => row.LayerName === name)!
-        const pixels = readLayerPixels(clip, layer)
-        const left = Math.ceil((pixels.width - 3) / 2), top = Math.ceil((pixels.height - 2) / 2)
-        for (const [i, color] of colors.entries()) {
-          const start = ((top + Math.floor(i / 3)) * pixels.width + left + i % 3) * 4
-          if (keyed && color.slice(0, 3).every(channel => channel === 255)) expect(pixels.data[start + 3]).toBe(0)
-          else expect([...pixels.data.subarray(start, start + 4)]).toEqual(color)
+      for (const image of [scanTga, referencePng]) {
+        const layers = clip.rows('Layer').filter(row => row.LayerName === image.name)
+        expect(layers).toHaveLength(1)
+        const pixels = readLayerPixels(clip, layers[0])
+        expect([pixels.width, pixels.height]).toEqual([32, 24])
+        const left = Math.ceil((32 - image.width) / 2), top = Math.ceil((24 - image.height) / 2)
+        const expected = image.colors.flatMap((color, i) => keyed && image.whitePixels.includes(i) ? []
+          : [[left + i % image.width, top + Math.floor(i / image.width), ...color]])
+        const visible = []
+        for (let i = 0; i < pixels.width * pixels.height; i++) {
+          const rgba = pixels.data.subarray(i * 4, i * 4 + 4)
+          if (rgba[3]) visible.push([i % pixels.width, Math.floor(i / pixels.width), ...rgba])
         }
+        expect(visible, `${image.fileName}, white key ${keyed}`).toEqual(expected)
       }
     } finally { clip.close() }
   }

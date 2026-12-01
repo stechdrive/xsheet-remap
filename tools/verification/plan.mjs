@@ -94,6 +94,7 @@ export function selectChecks(files, { release = false, packageChanges = {} } = {
         : /(?:clip|nativeFile|internalDrag)/i.test(file) ? ['clip-drag-feedback.spec.ts', 'clip-process.spec.ts']
         : /(?:template)/i.test(file) ? ['template-authoring.spec.ts']
           : /(?:timing|PointerDrag|app-sheet-canvas-controller)/i.test(file) ? ['timing-drag.spec.ts'] : []
+      if (/\/(?:clipImageImport|clipExportImages|ClipExportDialog|ClipLayerPanel)\.tsx?$/.test(file)) specs.push('clip-export.spec.ts')
       require(file, inputBoundary ? 'input-boundary' : nativeBoundary ? 'desktop-ui' : 'ui',
         ['check', 'pages', ...(nativeBoundary ? ['webview'] : []), ...(inputBoundary ? ['desktop'] : [])],
         nativeBoundary ? file.includes('sheet-corrector') ? ['corrector'] : ['remap'] : [], specs)

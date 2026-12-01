@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
+import redPixel from '../../../tools/e2e/red-pixel.json' with { type: 'json' }
 import { beforeEach, expect, it, vi } from 'vitest'
 import { addClipLayers, buildClipRegistrationPlan, createClipNode, createKey, parseProjectDocument, setEvent, timingForProcess, timingHitForFrame } from '@xsheet-remap/core'
 import { independentClipFixture } from '../../core/src/clip-workflows.fixture'
@@ -6,7 +7,7 @@ import { useAppController } from './app-shell-controller'
 import { clipImageDataUrl } from './clipImageImport'
 
 vi.mock('./clipImageImport', () => ({ clipImageDataUrl: vi.fn() }))
-const pixels = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='
+const pixels = `data:image/png;base64,${redPixel.base64}`
 beforeEach(() => {
   vi.mocked(clipImageDataUrl).mockResolvedValue(pixels)
   URL.createObjectURL = file => `blob:${(file as File).name}`
@@ -205,6 +206,28 @@ it('keeps document and history unchanged after decoding failure, and accepts the
   expect(result.current.history.past).toHaveLength(1)
   act(() => result.current.handleUndo())
   expect(result.current.projectDocumentSnapshot).toEqual(before)
+})
+
+it('preserves the existing project and both branches of history when the second tree image fails', async () => {
+  const { result, switchMode } = setup()
+  switchMode('clip')
+  const add = (...names: string[]) => act(async () => result.current.handleClipImageFiles(names.map(image), 'slot:slot_A'))
+  await add('existing.png')
+  await add('redoable.png')
+  const afterRedo = structuredClone(result.current.projectDocumentSnapshot)
+  act(() => result.current.handleUndo())
+  const before = structuredClone(result.current.projectDocumentSnapshot)
+  const history = structuredClone(result.current.history)
+  expect(history.past).toHaveLength(1)
+  expect(history.future).toHaveLength(1)
+
+  vi.mocked(clipImageDataUrl).mockResolvedValueOnce(pixels).mockRejectedValueOnce(new Error('unreadable second image'))
+  await add('first.png', 'second.tga')
+  expect(result.current.statusHintText).toContain('unreadable second image')
+  expect(result.current.projectDocumentSnapshot).toEqual(before)
+  expect(result.current.history).toEqual(history)
+  act(() => result.current.handleRedo())
+  expect(result.current.projectDocumentSnapshot).toEqual(afterRedo)
 })
 
 it('respects protection enabled while an image is still decoding', async () => {

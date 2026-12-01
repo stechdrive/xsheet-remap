@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import redPixel from './red-pixel.json' with { type: 'json' }
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { chromium, expect, type Page } from '@playwright/test'
@@ -31,7 +32,7 @@ if (stage === 'prepare') {
   assert(!fs.existsSync(run), 'Do not overwrite previous evidence')
   const provenance = webviewArtifact(root, sourceIdentity(root), null, 'remap', process.env.XSHEET_WORKING_TREE_DIAGNOSTIC === '1')
   fs.mkdirSync(path.join(run, 'screenshots'), { recursive: true })
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
+  const png = Buffer.from(redPixel.base64, 'base64')
   for (const relative of ['folder-source/CU_CUT/A1.png', 'folder-source/CU_CUT/A2.png', 'folder-source/CU_CUT/nested/A3.png', 'multiple-source/B1.png', 'multiple-source/B2.png', 'multiple-source/Unselected.png']) {
     const file = path.join(run, relative); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png)
   }

@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from './fixtures'
 import { activateControl } from './input'
+import redPixel from '../red-pixel.json' with { type: 'json' }
 import { activeCutProjectFromDocument, buildClipRegistrationPlan, cellRectForHit, standardA3SheetTemplate, timingHitForFrame } from '../../../packages/core/src/index'
 import { decodeProjectFileBytes } from '../../../packages/adapters/src/projectArchive'
 
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
+const png = Buffer.from(redPixel.base64, 'base64')
 
 test('explicit work modes retain timing, source-owned tree drops, OS destination choices and saved materials', async ({ page }, info) => {
   await page.goto('./')

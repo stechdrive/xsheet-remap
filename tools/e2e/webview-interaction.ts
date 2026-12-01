@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import redPixel from './red-pixel.json' with { type: 'json' }
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { chromium, expect, type Page, type BrowserContext } from '@playwright/test'
@@ -23,7 +24,7 @@ assert(!fault || Object.hasOwn(expectations, fault), 'Unknown fault scenario')
 const write = (file: string, value: unknown) => fs.writeFileSync(path.join(run, file), JSON.stringify(value, null, 2) + '\n')
 const read = (file: string) => JSON.parse(fs.readFileSync(path.join(run, file), 'utf8').replace(/^\uFEFF/, ''))
 const paint = (page: Page) => waitForPaperPaint({ evaluate: <T>(source: string) => page.evaluate<T>(source) })
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
+const png = Buffer.from(redPixel.base64, 'base64')
 
 if (stage === 'prepare') {
   assert(!fs.existsSync(run), 'Never overwrite a previous verification run')

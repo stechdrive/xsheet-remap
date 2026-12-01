@@ -18,6 +18,14 @@ describe('change-dependent verification plan', () => {
     expect(plan.browserSelection.files.length).toBeGreaterThan(0)
     for (const file of plan.browserSelection.files) expect(fs.existsSync(path.resolve('tools/e2e/canvaskit', file))).toBe(true)
   })
+  it('runs the saved-pixel contract when CLIP image registration or export changes', () => {
+    for (const file of ['clipImageImport.ts', 'ClipLayerPanel.tsx', 'clipExportImages.ts', 'ClipExportDialog.tsx']) {
+      const plan = selectChecks([`packages/ui/src/${file}`])
+      expect(plan.browserSelection.files).toContain('clip-export.spec.ts')
+      expect(plan.browser).toEqual(browserProjects)
+    }
+    expect(selectChecks(['packages/ui/src/clipImageImport.ts'])).toMatchObject({ webview: true, desktopTargets: ['remap'] })
+  })
   it('keeps dependency changes, unknown paths and releases broad, including both EXEs', () => {
     for (const plan of [selectChecks(['package-lock.json']), selectChecks(['new-build-system/config']), selectChecks(['VERSION_BASE']), selectChecks([], { release: true })]) {
       expect(plan).toMatchObject({ native: true, importer: true, webview: true, desktop: true, desktopTargets: ['corrector', 'remap'], browserSelection: { full: true } })

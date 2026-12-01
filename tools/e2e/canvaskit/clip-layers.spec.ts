@@ -7,8 +7,9 @@ import { cellRectForHit, timingHitForFrame, standardA3SheetTemplate } from '../.
 import { readClip } from '../../../packages/adapters/src/clip/reader'
 import { createMediaFixture } from '../../../packages/adapters/src/clip/fixtures/media-fixture'
 import { readClipAudio } from '../../../packages/adapters/src/clip/audio'
+import redPixel from '../red-pixel.json' with { type: 'json' }
 
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
+const png = Buffer.from(redPixel.base64, 'base64')
 const image = (name: string) => ({ name, mimeType: 'image/png', buffer: png })
 const row = (page: Page, name: string) => page.locator('.clipLayerRow').filter({ has: page.locator('.clipLayerName', { hasText: new RegExp(`^${name}$`) }) })
 

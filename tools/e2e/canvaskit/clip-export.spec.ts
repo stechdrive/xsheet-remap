@@ -18,6 +18,74 @@ async function openClip(page: Page) {
   await activateControl(page, page.getByRole('button', { name: '書き出し ›', exact: true }))
   await activateControl(page, page.getByRole('button', { name: 'CLIPを作成…', exact: true }))
 }
+
+test('TGA and PNG tree images keep exact RGB and alpha through XSR and optional white keying', async ({ page }, info) => {
+  const SQL = await initSqlJs({ wasmBinary: new Uint8Array(readFileSync(require.resolve('sql.js/dist/sql-wasm.wasm'))).buffer })
+  const header = Buffer.alloc(18)
+  header[2] = 10; header[12] = 3; header[14] = 2; header[16] = 32; header[17] = 8
+  // Bottom-up BGRA, with a repeat packet followed by raw pixels.
+  const tga = Buffer.concat([header, Buffer.from([
+    0x81, 56, 34, 12, 128, 0, 254, 255, 255, 255,
+    2, 255, 255, 255, 255, 254, 255, 255, 63, 255, 255, 255, 99,
+  ])])
+  const colors = [
+    [255, 255, 255, 255], [255, 255, 254, 63], [255, 255, 255, 99],
+    [12, 34, 56, 128], [12, 34, 56, 128], [255, 255, 254, 255],
+  ]
+  const reference = png({ width: 3, height: 2, channels: 4, data: Uint8Array.from(colors.flat()) })
+  await page.goto('./')
+  await activateControl(page, page.getByRole('button', { name: 'CLIP組み立て', exact: true }))
+  const picker = page.locator('.clipLayerPanel input[type=file]')
+  await expect(picker).toHaveAttribute('accept', /\.tga/)
+  await picker.setInputFiles({ name: 'scan.TGA', mimeType: '', buffer: tga })
+  await expect(page.getByRole('treeitem', { name: 'scan', exact: true })).toBeVisible()
+  await picker.setInputFiles({ name: 'reference.png', mimeType: 'image/png', buffer: Buffer.from(reference) })
+  await expect(page.getByRole('treeitem', { name: 'reference', exact: true })).toBeVisible()
+
+  const saving = page.waitForEvent('download')
+  await page.keyboard.press('Control+Shift+s')
+  const archive = info.outputPath('scans.xsr')
+  await (await saving).saveAs(archive)
+  await page.reload()
+  await activateControl(page, page.getByLabel('画面切替', { exact: true }))
+  await activateControl(page, page.getByRole('button', { name: 'プロジェクト ›', exact: true }))
+  await page.getByRole('button', { name: 'プロジェクトを開く…', exact: true }).setInputFiles(archive)
+  await activateControl(page, page.getByRole('button', { name: 'CLIP組み立て', exact: true }))
+  await activateControl(page, page.getByRole('button', { name: 'scanをクイックルック', exact: true }))
+  const preview = page.getByRole('dialog', { name: 'scanのプレビュー', exact: true })
+  await expect(preview.locator('img')).toHaveJSProperty('naturalWidth', 3)
+  await expect(preview.locator('img')).toHaveJSProperty('naturalHeight', 2)
+  await activateControl(page, preview.getByRole('button', { name: 'プレビューを閉じる', exact: true }))
+
+  for (const keyed of [true, false]) {
+    await openClip(page)
+    const dialog = page.getByRole('dialog', { name: 'CLIPを作成', exact: true })
+    const key = dialog.getByRole('checkbox', { name: '追加画像の白（RGB 255, 255, 255）を透明にする' })
+    await expect(key).not.toBeChecked()
+    if (keyed) await key.check()
+    for (const [label, value] of [['作画サイズ（用紙サイズ） 幅（px）', 32], ['作画サイズ（用紙サイズ） 高さ（px）', 24], ['基準サイズ（撮影フレーム） 幅（px）', 24], ['基準サイズ（撮影フレーム） 高さ（px）', 16]] as const)
+      await dialog.getByLabel(label, { exact: true }).fill(String(value))
+    const savingClip = page.waitForEvent('download')
+    await activateControl(page, dialog.getByRole('button', { name: 'CLIPを作成して保存…', exact: true }))
+    const saved = info.outputPath(keyed ? 'white-key.clip' : 'original-colors.clip')
+    await (await savingClip).saveAs(saved)
+    await expect(dialog).toHaveCount(0)
+    const clip = new ClipContainer(SQL, new Uint8Array(readFileSync(saved)))
+    try {
+      for (const name of ['scan', 'reference']) {
+        const layer = clip.rows('Layer').find(row => row.LayerName === name)!
+        const pixels = readLayerPixels(clip, layer)
+        const left = Math.ceil((pixels.width - 3) / 2), top = Math.ceil((pixels.height - 2) / 2)
+        for (const [i, color] of colors.entries()) {
+          const start = ((top + Math.floor(i / 3)) * pixels.width + left + i % 3) * 4
+          if (keyed && color.slice(0, 3).every(channel => channel === 255)) expect(pixels.data[start + 3]).toBe(0)
+          else expect([...pixels.data.subarray(start, start + 4)]).toEqual(color)
+        }
+      }
+    } finally { clip.close() }
+  }
+})
+
 async function sourceProject() {
   const created = createOrSetEvent({ ...createDefaultProject(), cut: { cut: 'C001' } }, 'A', 1, 'action')
   const image = png(pixels)

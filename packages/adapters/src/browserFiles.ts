@@ -128,7 +128,7 @@ export async function sha256File(file: File): Promise<string | undefined> {
   return `sha256:${Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
-function bytesToDataUrl(mediaType: string, bytes: Uint8Array): string {
+export function bytesToDataUrl(mediaType: string, bytes: Uint8Array): string {
   let binary = ''
   const chunkSize = 0x8000
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {

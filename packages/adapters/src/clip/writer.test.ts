@@ -7,6 +7,7 @@ import type { ClipRegistrationPlan } from '@xsheet-remap/core'
 import { ClipContainer } from './test-support/container'
 import { writeClip } from './writer'
 import { readClip } from './reader'
+import { keyWhitePixels } from './raster'
 import { readLegacyClip, writeLegacyClip } from './test-support/legacy'
 import { Mixer } from './test-support/animation'
 import { mipmapChain, readLayerPixels } from './test-support/layers'
@@ -27,6 +28,15 @@ const plan: ClipRegistrationPlan = {
   ],
 }
 describe('direct CLIP writer', () => {
+  it('keys exact imported white and diagnoses ambiguous white from a browser-only decoder', () => {
+    const image = { width: 2, height: 1, channels: 4 as const, data: Uint8Array.of(255, 255, 254, 63, 255, 255, 255, 99) }
+    expect(() => keyWhitePixels({ ...image, canvasDecodedSource: 'scan.tif' })).toThrow(/scan\.tif/)
+    keyWhitePixels(image)
+    expect([...image.data]).toEqual([255, 255, 254, 63, 255, 255, 255, 0])
+    image.data[7] = 255
+    keyWhitePixels({ ...image, canvasDecodedSource: 'scan.tif' })
+    expect(image.data[7]).toBe(0)
+  })
   it('registers the parent tracks PAINT needs to display nested animation folders in every timeline', async () => {
     const result = await writeClip(SQL, seed, { plan, canvas, fit: 'crop', images: {} })
     const session = openDocument(SQL, result.bytes)

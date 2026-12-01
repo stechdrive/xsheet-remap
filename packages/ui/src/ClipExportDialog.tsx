@@ -18,6 +18,7 @@ export function ClipExportDialog({ document, initialRole, initialDirectory, onCl
   const [template, setTemplate] = useState<{ name: string; bytes: Uint8Array; canvas: ClipCanvasSettings } | null>(null)
   const [source, setSource] = useState<'new' | 'template'>('new'), [fit, setFit] = useState<ClipImageFit>('expand')
   const [withImages, setWithImages] = useState(true), [cutIds, setCutIds] = useState(() => document.cuts.map(cut => cut.cutId))
+  const [transparentWhite, setTransparentWhite] = useState(false)
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('')
   const [loaded, setLoaded] = useState<{ plan: ClipRegistrationPlan | null; images: Record<string, ClipImagePixels>; error: string }>({ plan: null, images: {}, error: '' })
   const operation = useRef<AbortController | null>(null)
@@ -28,7 +29,7 @@ export function ClipExportDialog({ document, initialRole, initialDirectory, onCl
     try { return { plan: withDialogueAudioPlan(document, buildClipRegistrationPlan(document, role, cutIds)), error: '' } } catch (error) { return { plan: null, error: error instanceof Error ? error.message : String(error) } }
   }, [document, role, cutIds])
   const layerWorkspace = Boolean(document.clipDocument)
-  const hasAssignedImages = layerWorkspace ? Boolean(document.clipDocument?.nodes.some(node => node.sourceLayerId === undefined && (node.assetId || node.imageDataUrl))) : Boolean(planned.plan?.folders.some(folder => folder.cels.some(cel => cel.assetId)))
+  const hasAssignedImages = layerWorkspace ? Boolean(document.clipDocument?.nodes.some(node => node.kind === 'raster' && node.sourceLayerId === undefined && (node.assetId || node.imageDataUrl))) : Boolean(planned.plan?.folders.some(folder => folder.cels.some(cel => cel.assetId)))
   const registerImages = withImages && hasAssignedImages
   useEffect(() => {
     const controller = new AbortController()
@@ -65,7 +66,7 @@ export function ClipExportDialog({ document, initialRole, initialDirectory, onCl
     setBusy(true); setError(''); setMessage('登録画像を確認しています…')
     try {
       validateClipCanvas(chosen)
-      const result = await generateClipFile({ plan: planned.plan, canvas: chosen, fit: layerWorkspace ? 'crop' : fit, images: withImages ? images : {}, ...(source === 'template' && template ? { template: template.bytes } : {}) }, setMessage, controller.signal)
+      const result = await generateClipFile({ plan: planned.plan, canvas: chosen, fit: layerWorkspace ? 'crop' : fit, images, transparentWhite, ...(source === 'template' && template ? { template: template.bytes } : {}) }, setMessage, controller.signal)
       controller.signal.throwIfAborted(); setMessage('CLIPを保存しています…')
       const base = Array.from(planned.plan.timelines[0]?.name || 'xsheet-remap').map(character => (character.codePointAt(0) ?? 0) < 32 || /[<>:"/\\|?*]/.test(character) ? '_' : character).join('')
       const saved = await saveBinaryFile(result.bytes, `${base}_remap.clip`, 'application/octet-stream', { filterName: 'CLIP STUDIO FORMAT', extensions: ['clip'], defaultExtension: 'clip', initialDirectory })
@@ -101,9 +102,10 @@ export function ClipExportDialog({ document, initialRole, initialDirectory, onCl
           {document.cuts.map(cut => { const timeline = planned.plan?.timelines.find(item => item.id === cut.cutId); return <label className="clipCutChoice" key={cut.cutId}><input type="checkbox" checked={cutIds.includes(cut.cutId)} onChange={event => setCutIds(event.target.checked ? [...cutIds, cut.cutId] : cutIds.filter(id => id !== cut.cutId))} />{timeline?.name || cut.metadata.cut || cut.cutId}{timeline && <span>{timeline.fps}fps / {timeline.duration}フレーム</span>}</label> })}
           <p>FPS・デュレーションは各カットのシート設定を使用します。</p>
         </fieldset>
-        {hasAssignedImages && !layerWorkspace && <fieldset disabled={busy}><legend>登録画像</legend>
-          <label><input type="checkbox" checked={withImages} onChange={event => setWithImages(event.target.checked)} />画像も登録する</label>
-          {withImages && <><label><input type="checkbox" checked={fit === 'expand'} onChange={event => setFit(event.target.checked ? 'expand' : 'crop')} />キャンバスサイズを自動拡張</label>
+        {hasAssignedImages && <fieldset disabled={busy}><legend>登録画像</legend>
+          {!layerWorkspace && <label><input type="checkbox" checked={withImages} onChange={event => setWithImages(event.target.checked)} />画像も登録する</label>}
+          {withImages && <label><input type="checkbox" checked={transparentWhite} onChange={event => setTransparentWhite(event.target.checked)} />追加画像の白（RGB 255, 255, 255）を透明にする</label>}
+          {withImages && !layerWorkspace && <><label><input type="checkbox" checked={fit === 'expand'} onChange={event => setFit(event.target.checked ? 'expand' : 'crop')} />キャンバスサイズを自動拡張</label>
             <p>{fit === 'expand' ? '大きい画像に合わせて、中央を基準にキャンバスを広げます。' : 'キャンバスサイズを固定し、中央配置した画像のはみ出した部分を切り捨てます。'}</p></>}
           {placement && chosen && (placement.width !== chosen.width || placement.height !== chosen.height) && <p>出力サイズ：{chosen.width} × {chosen.height} → {placement.width} × {placement.height}px</p>}
           {placement && (placement.cropLeft + placement.cropRight + placement.cropTop + placement.cropBottom > 0) && <p>切り捨て：左{placement.cropLeft}・右{placement.cropRight}・上{placement.cropTop}・下{placement.cropBottom}px</p>}

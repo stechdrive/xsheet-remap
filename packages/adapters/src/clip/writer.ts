@@ -1,5 +1,5 @@
 import type { SqlJsStatic } from 'sql.js'
-import { createDocument, type EditOperation, type Pixels } from 'celcodec/document'
+import { createDocument, type EditOperation } from 'celcodec/document'
 import { ClipError } from 'celcodec'
 import { clipImagePlacement, validateClipCanvas, type ClipCanvasSettings, type ClipImageFit, type ClipRegistrationPlan } from '@xsheet-remap/core'
 import { codecCall } from './material/celcodec'
@@ -8,10 +8,11 @@ import { canvasSettings, flattenLayers, openClipSession, sessionOptions } from '
 import { documentEdits } from './document-writer'
 import { registrationEdits } from './registration-writer'
 import { check } from './binary'
+import type { ClipImagePixels } from './raster'
 
 export interface ClipWriteOptions {
   plan: ClipRegistrationPlan; canvas: ClipCanvasSettings; fit: ClipImageFit
-  images: Record<string, Pixels>; template?: Uint8Array
+  images: Record<string, ClipImagePixels>; template?: Uint8Array
 }
 export interface ClipWriteResult { bytes: Uint8Array; canvas: ClipCanvasSettings; layers: number; timelines: number }
 

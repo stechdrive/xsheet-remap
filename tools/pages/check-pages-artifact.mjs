@@ -22,10 +22,9 @@ const MAX_FILES = 1000
 // initial app precache, individual-runtime or WASM budgets.
 const MAX_TOTAL_BYTES = 57 * 1024 * 1024
 const MAX_SINGLE_FILE_BYTES = 20 * 1024 * 1024
-// celcodec 0.2.0 adds shared native validation and both BINC layouts. The
-// inspected app precache is 4,606,159 bytes. Add 64 KiB to the prior budget;
-// retain the same runtime, file and hash limits. See docs/celcodec.md.
-const MAX_APP_PRECACHE_BYTES = 4 * 1024 * 1024 + 448 * 1024
+// CLIP image import/export and its offline controls bring the inspected app
+// precache to 4,654,934 bytes. The TGA decoder shares the lazy CLIP worker.
+const MAX_APP_PRECACHE_BYTES = 4 * 1024 * 1024 + 452 * 1024
 const MAX_RUNTIME_WASM_BYTES = 25 * 1024 * 1024
 const MAX_RUNTIME_WASM_FILES = 3
 const allowedExtensions = new Set([

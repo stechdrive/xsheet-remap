@@ -1,5 +1,6 @@
 import type { ClipCanvasSettings, ClipImportData } from '@xsheet-remap/core'
 import type { ClipWriteOptions, ClipWriteResult } from './writer'
+import type { Pixels } from './raster'
 function request<T>(message: object, progress?: (message: string) => void, signal?: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./clip-document.worker.ts', import.meta.url), { type: 'module' })
@@ -17,6 +18,8 @@ function request<T>(message: object, progress?: (message: string) => void, signa
   })
 }
 export function inspectClipFile(bytes: Uint8Array, signal?: AbortSignal): Promise<ClipCanvasSettings> { return request({ type: 'inspect', bytes }, undefined, signal) }
+export function convertTgaToPng(bytes: Uint8Array): Promise<Uint8Array> { return request({ type: 'tga', bytes, output: 'png' }) }
+export function readTgaPixels(bytes: Uint8Array, maxPixels: number, signal: AbortSignal): Promise<Pixels> { return request({ type: 'tga', bytes, output: 'pixels', maxPixels }, undefined, signal) }
 export function readClipFile(bytes: Uint8Array, fileName: string, signal?: AbortSignal): Promise<ClipImportData> { return request({ type: 'read', bytes, fileName }, undefined, signal) }
 export async function previewClipLayer(source: Uint8Array | string, layerId: number, signal?: AbortSignal): Promise<import('./preview').ClipLayerPreview> {
   const reader = createClipPreviewSession(source, signal)
@@ -66,4 +69,6 @@ export function createClipPreviewSession(source: Uint8Array | string, signal?: A
   }
 }
 export function readClipAudioFile(bytes: Uint8Array, layerId: number, timelineId: string, signal?: AbortSignal): Promise<import('./audio').ClipAudioReadResult> { return request({ type: 'audio', bytes, layerId, timelineId }, undefined, signal) }
-export function generateClipFile(options: ClipWriteOptions, progress?: (message: string) => void, signal?: AbortSignal): Promise<ClipWriteResult> { return request({ type: 'write', options }, progress, signal) }
+export function generateClipFile({ transparentWhite, ...options }: ClipWriteOptions & { transparentWhite?: boolean }, progress?: (message: string) => void, signal?: AbortSignal): Promise<ClipWriteResult> {
+  return request({ type: 'write', options, transparentWhite }, progress, signal)
+}

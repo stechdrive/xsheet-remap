@@ -1,6 +1,6 @@
 [package]
 name = "xsheet-editor"
-version = "0.1.892"
+version = "0.1.893"
 description = "Full digital exposure sheet editor"
 authors = ["xsheet-remap contributors"]
 license = "GPL-3.0-or-later"

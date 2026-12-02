@@ -522,29 +522,29 @@ function uniquePathList(paths: Array<string | undefined>): string[] {
   return unique
 }
 
-export async function alertMissingProjectNativePaths(document: CutGroupProjectDocument): Promise<void> {
-  if (!isTauriHost()) return
+export async function projectNativePathWarning(document: CutGroupProjectDocument): Promise<string | null> {
+  if (!isTauriHost()) return null
   const checks = projectDocumentNativePathChecks(document)
   const allPaths = uniquePathList([
     ...checks.assetRoots,
     ...checks.materialAssets,
     ...checks.sheetImages,
   ])
-  if (allPaths.length === 0) return
+  if (allPaths.length === 0) return null
 
   try {
     const statusByPath = new Map((await statNativePaths(allPaths)).map(status => [pathCompareKey(status.path), status]))
     const missingRoots = checks.assetRoots.filter(path => !statusByPath.get(pathCompareKey(path))?.isDirectory)
     const missingMaterials = checks.materialAssets.filter(path => !statusByPath.get(pathCompareKey(path))?.isFile)
     const missingSheetImages = checks.sheetImages.filter(path => !statusByPath.get(pathCompareKey(path))?.isFile)
-    if (missingRoots.length === 0 && missingMaterials.length === 0 && missingSheetImages.length === 0) return
-    window.alert(uiText.project.nativePathsMissing({
+    if (missingRoots.length === 0 && missingMaterials.length === 0 && missingSheetImages.length === 0) return null
+    return uiText.project.nativePathsMissing({
       assetRoots: missingRoots,
       materialAssets: missingMaterials,
       sheetImages: missingSheetImages,
-    }))
+    })
   } catch (error) {
-    window.alert(uiText.project.nativePathCheckFailed(errorMessage(error)))
+    return uiText.project.nativePathCheckFailed(errorMessage(error))
   }
 }
 

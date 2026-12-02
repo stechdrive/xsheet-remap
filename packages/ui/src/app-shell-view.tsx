@@ -27,6 +27,7 @@ import { ClipImportDialog } from './ClipImportDialog'
 import { ClipCorrespondenceDialog } from './ClipCorrespondenceDialog'
 import { SheetImageRecoveryDialog } from './SheetImageRecoveryDialog'
 import { ClipImageDropDialog } from './ClipImageDropDialog'
+import { ProjectPathWarningDialog } from './ProjectPathWarningDialog'
 import { SoundCueDialog } from './SoundCueDialog'
 import { CameraCueDialog } from './CameraCueDialog'
 import { PaperTranscriptionDialog } from './PaperTranscriptionDialog'
@@ -598,6 +599,7 @@ export function AppShellView({ controller }: { controller: AppController }) {
       )}
 
       {imageRecoveryOpen && <SheetImageRecoveryDialog onClose={closeImageRecovery} onRecovered={controller.openRecoveredSheet} />}
+      {controller.projectPathWarning && <ProjectPathWarningDialog message={controller.projectPathWarning} onClose={controller.dismissProjectPathWarning} />}
       {timingExportDialog?.kind === 'clip' && <ClipExportDialog document={projectDocumentSnapshot} initialDirectory={initialDirectory} initialRole={timingExportDialog.timingSourceRole} onClose={() => setTimingExportDialog(null)} onSaved={message => setExportOperationNotice({ message })} onCanvasSaved={canvas => {
         if (project.clipDocument && !project.clipDocument.source && JSON.stringify(project.clipDocument.canvas) !== JSON.stringify(canvas)) runProjectCommand(current => ({ ...current, clipDocument: { ...current.clipDocument!, canvas } }))
       }} />}

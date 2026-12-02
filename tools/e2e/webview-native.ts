@@ -9,7 +9,7 @@ import { webviewArtifact } from '../verification/webview-evidence.mjs'
 import { enterClipAssembly } from './clip-workspace'
 import { assertSupportedRuntime, runtimeIdentity } from '../checks/runtime.mjs'
 import { prepareNativeClipDrop, verifyNativeClipDrop } from './webview-clip-drop'
-import { existingPng, prepareNativeClipImages, verifyNativeClipImages, verifyReopenedClipImages } from './webview-clip-images'
+import { existingPng, prepareNativeClipImages, verifyMissingClipImageWarning, verifyNativeClipImages, verifyReopenedClipImages } from './webview-clip-images'
 
 const root = process.cwd(), [stage, run, baseline] = process.argv.slice(2)
 assertSupportedRuntime(runtimeIdentity())
@@ -25,7 +25,7 @@ if (stage === 'prepare') {
   const project = createDefaultProject(); project.cut.cut = 'WEBVIEW_NATIVE_BOUNDARY'
   fs.writeFileSync(path.join(run, 'document.xsr'), await encodeProjectArchive(createProjectDocumentFromCutProject(project)))
   await prepareNativeClipDrop(run)
-  write('prepared.json', { schemaVersion: 1, scenarioVersion: 3, preparedAt: new Date().toISOString(), ...provenance })
+  write('prepared.json', { schemaVersion: 1, scenarioVersion: 4, preparedAt: new Date().toISOString(), ...provenance })
   console.log(`[webview] prepared ${provenance.scope}: ${provenance.testedSourceCommit}`)
 } else {
   const prepared = JSON.parse(fs.readFileSync(path.join(run, 'prepared.json'), 'utf8'))
@@ -107,6 +107,8 @@ if (stage === 'prepare') {
     await expect(page.locator('.sheetSvg').first()).toHaveAttribute('data-canvaskit-state', 'active', { timeout: 40_000 })
     await drop([projectFile])
     await expect(page.getByLabel('カット情報', { exact: true })).toContainText('WEBVIEW_NATIVE_BOUNDARY')
+    await verifyMissingClipImageWarning(page, run)
+    checks.push('reopening with missing sources shows their original paths and lets the user dismiss the warning')
     await enterClipAssembly(page)
     await verifyReopenedClipImages(page)
     await page.screenshot({ path: path.join(run, 'screenshots/reopened.png') })

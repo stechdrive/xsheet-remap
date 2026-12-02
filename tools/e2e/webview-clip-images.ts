@@ -90,6 +90,16 @@ export async function verifyNativeClipImages(page: Page, run: string, dropIntoFo
   return { rejected, saved }
 }
 
+export async function verifyMissingClipImageWarning(page: Page, run: string) {
+  const warning = page.getByRole('dialog', { name: '素材ファイルの確認' })
+  await expect(warning).toContainText('登録素材: 3件')
+  for (const image of [existingPng, referencePng, scanTga])
+    await expect(warning).toContainText(path.join(run, 'assets', image.fileName))
+  await page.screenshot({ path: path.join(run, 'screenshots/missing-sources.png') })
+  await warning.getByRole('button', { name: '閉じる', exact: true }).click()
+  await expect(warning).toHaveCount(0)
+}
+
 export async function verifyReopenedClipImages(page: Page) {
   // The test has moved the sources. Check the displayed bitmap as well as the on-disk XSR.
   for (const image of [existingPng, referencePng, scanTga]) {

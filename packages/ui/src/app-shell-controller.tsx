@@ -1,7 +1,7 @@
 import { useNativeFileDropEvents } from './useNativeFileDropEvents'
 import { useBrowserFileOwnership } from './useBrowserFileOwnership'
 import { useProjectFileCommands } from './useProjectFileCommands'
-import { emptyProjectFileLocation } from './projectFileLocation'
+import { emptyProjectFileLocation, type ProjectFileLocation } from './projectFileLocation'
 import { documentFileKind, readBrowserSheetLink, type OpenedSheetLink, type DocumentFileKind, type DocumentFileSource } from '@xsheet-remap/adapters'
 import { planPaperTranscriptionImport, type PaperTranscriptionImportOptions, type PaperTranscriptionRequest, type PaperTranscriptionResult } from '@xsheet-remap/core'
 import { isCompositionKey } from './compositionKeyboard'
@@ -41,7 +41,7 @@ import { detectSheetCalibrationPoints } from './sheetAutoCalibration';
 import { calibrationPointsSignature } from './sheetCalibrationUtils';
 import { type CspTreeAssetRegistrationResult, type CspTreeNewTrackRegistrationInput } from './CspLayerTree';
 import { createTemplateDraft, templateJsonFileName, type TemplateDraftKind } from './templateDrafts';
-import { APP_PROFILES, ActiveTextTarget, FrameOperationKind, FrameOperationSubmit, MainAppKind, StackGuideLabelUpdates, StatusHintSource, TextAnnotationUpdate, activeStatusHintText, alertMissingProjectNativePaths, clientPointCandidatesFromNativeDropPosition, errorMessage, isImageFileRef, preferredSaveDirectory, timelineEventAtHit } from './app-foundation';
+import { APP_PROFILES, ActiveTextTarget, FrameOperationKind, FrameOperationSubmit, MainAppKind, StackGuideLabelUpdates, StatusHintSource, TextAnnotationUpdate, activeStatusHintText, projectNativePathWarning, clientPointCandidatesFromNativeDropPosition, errorMessage, isImageFileRef, preferredSaveDirectory, timelineEventAtHit } from './app-foundation';
 import { assignRegisteredCellKeyToHit, bindingProcessMoveTarget, cloneTextAnnotationForPaste, deleteTextAnnotation, frameOriginForPageHit, materializePageHit, nextAnnotationId, processSlotsForKey, updateTextAnnotation } from './app-sheet-layers';
 import { paperTrackOrderForRole, stampAuxiliaryPlacementTemplate } from './app-sheet-geometry';
 import { automaticRegisteredCellCspName, firstTimelineUseForKey, registeredCellTrackOrder, reorderCspStackItem, updateNativeRegisteredCellPreviewIfOpen, updateNativeStackGuidePreviewIfOpen } from './app-registered-cells';
@@ -130,6 +130,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
   const issues = useMemo(() => validateProject(project, project.exportProfiles.find(profile => profile.profileId === exportProfileId)), [project, exportProfileId])
   const projectDocumentSnapshot = useMemo(() => updateActiveCutProjectInDocument(projectDocument, project, { sheetTemplate: template }), [projectDocument, project, template])
   const { location: fileLocation, setLocation: setFileLocation } = fileSession
+  const [pathWarning, setPathWarning] = useState<{ location: ProjectFileLocation; message: string | null } | null>(null)
   const initialDirectory = preferredSaveDirectory(project, fileLocation)
   const { resolvedProjectDocument, handleSaveProjectFile: saveProjectFileAction, handleOpenSheetImageExport, handleSaveSheetImageExport, handleSaveCorrectedSheetImages } = createAppProjectPersistenceActions({
     releaseAfterCommit: releaseBrowserFilesAfterCommit, projectDocument, template, resolveProject: () => commitTimingDraft(false), fileLocation,
@@ -1981,13 +1982,21 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
       setTemplate(loadedDocument.sheetTemplate)
       setProjectDocument(loadedDocument)
       setSavedProjectDocumentSnapshot(loadedDocument)
-      setFileLocation({ projectPath: loadedFile.projectFilePath, sourcePath: source.nativePath })
+      const location = { projectPath: loadedFile.projectFilePath, sourcePath: source.nativePath }
+      setFileLocation(location)
       setHistory(createProjectHistory(loaded))
       setActiveCorrectionLayerIdState(baseTimingProcessId(loaded))
       resetClipWorkspaceView(loaded.clipDocument?.source ? 'clip' : 'sheet')
       setRuntimeSourceImageUrls(projectRuntimeSourceImageUrls(loadedDocument))
       clearSelectionState()
-      void alertMissingProjectNativePaths(loadedDocument)
+      // A slow disk check belongs to the file that initiated it, even if the same path is reopened.
+      setPathWarning({ location, message: null })
+      void projectNativePathWarning(loadedDocument).then(message => {
+        setPathWarning(current => {
+          if (current?.location !== location) return current
+          return message ? { location, message } : null
+        })
+      })
       if (loadedFile.recoveredFromBackup) {
         window.alert('プロジェクト本体を読み込めなかったため、直前の正常保存バックアップを開きました。バックアップを保護するため、次の保存では保存先を指定してください。')
       }
@@ -2506,6 +2515,7 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
     cameraCueClipboard, cameraCueDialog, setCameraCueDialog, cameraInstructionHistory, cameraPointLabelHistory, exportProfileId, sheetImageExportDraft,
     setSheetImageExportDraft, sheetLevelCorrectionDialogOpen, setSheetLevelCorrectionDialogOpen, appHelpDialogOpen, setAppHelpDialogOpen, timingExportDialog,
     setTimingExportDialog, exportOperationNotice, setExportOperationNotice, xdtsImportDialog, setXdtsImportDialog, clipImportFile, setClipImportFile, handleLoadClip, handleImportClip, frameOperationDialog, setFrameOperationDialog, assetDropMenu, setAssetDropMenu, issues,
+    projectPathWarning: pathWarning?.location === fileLocation ? pathWarning.message : null, dismissProjectPathWarning: () => setPathWarning(null),
     projectDocumentSnapshot, projectCuts, sheetRevisions, activeSheetRevision, referenceProject, timingExportPlan, timingExportIssues, sheetPages, clampedActivePageIndex,
     activePage, activePageImage, activeCorrectionLayerId, activeCorrectionLayer, materialAssets,
     issueErrorCount, issueWarningCount, activeCalibrationPoints, activeCalibrationPointsKey, selectedKeySummary,

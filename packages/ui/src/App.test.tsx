@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { assignSheetSourceToPage, createDefaultProject, createOrSetEvent, createProjectDocumentFromCutProject, createTimedRangeCue, digitalStandardSheetTemplate, registerAsset, registerAssetRoot, registerSheetSource, resolveSheetTemplatePageSize, timelineLanesForLayout, upsertBinding, standardA3SheetTemplate, updateLogicalSheetSettings, updateSheetViewState } from '@xsheet-remap/core';
 import { encodeProjectArchive, XSR_PROJECT_FILE_ACCEPT, XSR_PROJECT_MIME_TYPE } from '@xsheet-remap/adapters';
 import { App, EditorApp, RemapApp } from './App';
@@ -930,7 +930,6 @@ it('warns on project load when registered material files are missing on disk', a
     const rootPath = 'D:\\cuts\\C001'
     const materialPath = 'D:\\cuts\\C001\\A_01.png'
     markMissingTauriPath(materialPath)
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => undefined)
     const created = createOrSetEvent(createDefaultProject(), 'A', 1, 'action')
     const rooted = registerAssetRoot(created.project, {
       label: 'C001',
@@ -961,8 +960,36 @@ it('warns on project load when registered material files are missing on disk', a
     selectNativeDocument(file)
     fireEvent.click(within(menu).getByRole('button', { name: uiText.actions.loadProject }))
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('登録素材: 1件')))
-    expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining(materialPath))
+    const warning = await screen.findByRole('dialog', { name: '素材ファイルの確認' })
+    expect(warning.textContent).toContain('登録素材: 1件')
+    expect(warning.textContent).toContain(materialPath)
+    fireEvent.click(within(warning).getByRole('button', { name: '閉じる' }))
+    expect(screen.queryByRole('dialog', { name: '素材ファイルの確認' })).toBeNull()
+  })
+
+it('keeps the latest XSR warning when a previous check of the same project path finishes late', async () => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} })
+    const roots = ['D:\\cuts\\first', 'D:\\cuts\\second']
+    const files = await Promise.all(roots.map(path => {
+      const { project } = registerAssetRoot(createDefaultProject(), { label: 'Cut', path, handleKind: 'directory' })
+      return createXsrTestFile(createProjectDocumentFromCutProject(project))
+    }))
+    let finishFirst!: () => void
+    const stat = vi.spyOn(await import('@xsheet-remap/adapters'), 'statNativePaths')
+    stat.mockImplementationOnce(() => new Promise(resolve => { finishFirst = () => resolve([]) }))
+    markMissingTauriPath(roots[1]!)
+    render(<App />)
+    for (const [i, file] of files.entries()) {
+      selectNativeDocument(file)
+      fireEvent.click(within(openAppNavigationMenu()).getByRole('button', { name: uiText.actions.loadProject }))
+      await waitFor(() => expect(stat).toHaveBeenCalledWith([roots[i]]))
+    }
+    const warning = await screen.findByRole('dialog', { name: '素材ファイルの確認' })
+    expect(warning.textContent).toContain(roots[1])
+    await act(async () => finishFirst())
+    expect(warning.isConnected).toBe(true)
+    expect(warning.textContent).toContain(roots[1])
+    expect(warning.textContent).not.toContain(roots[0])
   })
 
 it('edits sheet template metadata and embeds a template reference image', async () => {

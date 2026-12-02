@@ -1430,3 +1430,9 @@
 .templatePanel.hasRebuildGuide {
   grid-template-rows: auto auto minmax(0, 1fr);
 }
+
+.projectPathWarning {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

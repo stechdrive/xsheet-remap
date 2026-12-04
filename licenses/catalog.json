@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "inputs": {
     "apps/desktop/src-tauri/Cargo.toml": "1a33731dce57ba7f79abb4672cba3df40c7d3aa73526031154f40595d2cb2d63",
-    "apps/desktop/src-tauri/Cargo.lock": "725e466873235350c72dbbb32a8ab97d260b9784c9893ad028b0846b9cc3f2bd",
+    "apps/desktop/src-tauri/Cargo.lock": "69082c75a4b305bb2a81a501e17d503eab12380f549d89b66b70f30ebe826521",
     "apps/sheet-corrector/src-tauri/Cargo.toml": "f03d37b4f79fa1df3da912e173051a68f58fcee933633b8fb76bbafc6d21b663",
-    "apps/sheet-corrector/src-tauri/Cargo.lock": "6183ec9d7edaabfc75731851fb8e9b2c43fc24d5285c7f24452fdd90baba29ae",
+    "apps/sheet-corrector/src-tauri/Cargo.lock": "b2da36f84c67baf9ca91a7f6362d093952f62a2ae66bccb96bbc8e62c304d2d0",
     "native/desktop-runtime/Cargo.toml": "84bf26f0fecd68bec37a61c21f1f7056c2ff8b31d173aa8871ef3db4e1b9eee5",
     "licenses/supplemental.json": "bef83db2cb99b07a67fe362099d930daac9efe0e3a64a4da6d3b0be5cfd3d5a0",
     "licenses/upstream/qrcode-generator-mit.txt": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c",
@@ -154,7 +154,7 @@
     "cargo:phf_macros@0.13.1",
     "cargo:phf_shared@0.13.1",
     "cargo:phf@0.13.1",
-    "cargo:pin-project-lite@0.2.17",
+    "cargo:pin-project-lite@0.2.19",
     "cargo:plist@1.10.1",
     "cargo:png@0.18.1",
     "cargo:potential_utf@0.1.6",
@@ -2214,12 +2214,12 @@
       ]
     },
     {
-      "id": "cargo:pin-project-lite@0.2.17",
+      "id": "cargo:pin-project-lite@0.2.19",
       "group": "windows",
       "name": "pin-project-lite",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "license": "Apache-2.0 OR MIT",
-      "source": "https://crates.io/crates/pin-project-lite/0.2.17",
+      "source": "https://crates.io/crates/pin-project-lite/0.2.19",
       "textIds": [
         "bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec",
         "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"

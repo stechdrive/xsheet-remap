@@ -4446,7 +4446,7 @@ dependencies = [
 
 [[package]]
 name = "xsheet-editor"
-version = "0.1.894"
+version = "0.1.895"
 dependencies = [
  "tauri",
  "tauri-build",

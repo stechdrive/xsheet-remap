@@ -1,140 +1,164 @@
-import { useEffect, useRef, useState } from 'react'
-import { buildClipPreviewPlan, type CutGroupProjectDocument, type SheetTimingRole } from '@xsheet-remap/core'
-import { createTimelineFrameWorker, generateClipFile } from '@xsheet-remap/adapters'
-import { loadClipImages } from './clipExportImages'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { CutGroupProjectDocument, CutProject, SheetTimingRole } from '@xsheet-remap/core'
+import type { AudioPlayheadStore } from './audioPlayheadStore'
+import { ClipPlaybackCache } from './clipPlaybackCache'
+import { connectClipPlayback, type PlaybackPhase } from './clipPlaybackController'
 
-type Request = { frame: number; playing: boolean }
 export function ClipTimelinePreview({
   document,
   role,
-  frame,
-  playing,
-}: { document: CutGroupProjectDocument; role: SheetTimingRole } & Request) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const demand = useRef<Request>({ frame, playing })
-  const schedule = useRef<() => void>(() => {})
-  const [message, setMessage] = useState('')
-  const [render, setRender] = useState<{
-    document: CutGroupProjectDocument
-    role: SheetTimingRole
-    frame: number
-  } | null>(null)
-  const drawn = render?.document === document && render.role === role ? render.frame : null
+  project,
+  store,
+  displayWindow,
+}: {
+  document: CutGroupProjectDocument
+  role: SheetTimingRole
+  project: CutProject
+  store: AudioPlayheadStore
+  displayWindow: Window
+}) {
+  const surface = useRef<HTMLCanvasElement>(null)
+  const controls = useRef<ReturnType<typeof connectClipPlayback> | null>(null)
+  const [cache] = useState(() => new ClipPlaybackCache())
+  const [status, setStatus] = useState<{ phase: PlaybackPhase; message: string }>({
+    phase: 'stopped',
+    message: '',
+  })
+  const [diagnostics, setDiagnostics] = useState('')
+  const [first, setFirst] = useState<number | null>(null),
+    [last, setLast] = useState<number | null>(null)
+  const [zoom, setZoom] = useState(0)
+  const size = document.clipDocument!.canvas
+  const loop = useRef(true)
+  const head = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const { frameOrigin: origin, durationFrames: count, fps, workRange } = project.logicalSheet
+  const frame = head.cutId === document.activeCutId ? head.frame : origin
+  const end = origin + count - 1
+  useEffect(() => () => cache.clear(), [cache])
   useEffect(() => {
-    demand.current = { frame, playing }
-    schedule.current()
-  }, [frame, playing])
-  useEffect(() => {
-    const controller = new AbortController()
-    let worker: Awaited<ReturnType<typeof createTimelineFrameWorker>> | undefined,
-      ready = false,
-      busy = false,
-      last = ''
-    const state = document.clipDocument!
-    const showError = (error: unknown) => {
-      if (!controller.signal.aborted) {
-        setRender(null)
-        setMessage(error instanceof Error ? error.message : String(error))
-      }
-    }
-    const nodes = new Map(state.nodes.map((n) => [n.id, n.name]))
-    function request() {
-      if (!ready || busy || !worker) return
-      const current = demand.current
-      const signature = JSON.stringify(current)
-      if (signature === last) return
-      last = signature
-      busy = true
-      const layers = state.nodes.flatMap((n) => {
-        if (!n.animationControl || !n.previewPolicy || n.previewPolicy === 'document') return []
-        const value = n.previewPolicy === 'playback' ? (current.playing ? 'apply' : 'ignore') : n.previewPolicy
-        return [{ layerId: n.id, [n.animationControl === 'camera' ? 'camera' : 'layerKeyframes']: value }]
-      })
-      worker.postMessage({ type: 'render', frame: current.frame, layers })
-    }
-    schedule.current = request
-
-    async function open() {
-      const cutId = document.activeCutId
-      const { plan, warnings } = buildClipPreviewPlan(document, role)
-      const images = await loadClipImages(document, plan, controller.signal)
-      const result = await generateClipFile(
-        { plan, canvas: state.canvas, images, fit: 'crop' },
-        undefined,
-        controller.signal,
-      )
-      controller.signal.throwIfAborted()
-      worker = await createTimelineFrameWorker(controller.signal)
-      controller.signal.throwIfAborted()
-      if ('onerror' in worker)
-        worker.onerror = (event) => {
-          ready = false
-          setRender(null)
-          setMessage(event.message || 'プレビューを開けませんでした。')
-        }
-      worker.onmessage = ({ data }) => {
-        if (controller.signal.aborted) return
-        if (data.type === 'ready') {
-          ready = true
-          request()
-          return
-        }
-        busy = false
-        if (data.type === 'error') {
-          setRender(null)
-          setMessage(String(data.message).replace(/[a-f0-9]{32}/g, (id) => nodes.get(id) ?? id))
-        } else {
-          const surface = canvas.current
-          if (surface && (demand.current.playing || last === JSON.stringify(demand.current))) {
-            if (surface.width !== data.width) surface.width = data.width
-            if (surface.height !== data.height) surface.height = data.height
-            surface
-              .getContext('2d')
-              ?.putImageData(
-                new ImageData(
-                  new Uint8ClampedArray(data.rgba.buffer, data.rgba.byteOffset, data.rgba.byteLength),
-                  data.width,
-                  data.height,
-                ),
-                0,
-                0,
-              )
-            setRender({ document, role, frame: data.frame })
-            setMessage(
-              [...warnings, ...data.diagnostics]
-                .map((message: string) => message.replace(/[a-f0-9]{32}/g, (id) => nodes.get(id) ?? id))
-                .join('、'),
-            )
-          }
-        }
-        request()
-      }
-      worker.postMessage(
-        {
-          type: 'open',
-          bytes: result.bytes,
-          cutId,
-          projectId: document.projectId,
-          timelineId: state.timelineIds?.[cutId],
-        },
-        [result.bytes.buffer],
-      )
-    }
-    void open().catch(showError)
+    const connection = connectClipPlayback({
+      document,
+      role,
+      origin,
+      count,
+      fps,
+      store,
+      cache,
+      surface: surface.current!,
+      loop: () => loop.current,
+      status: (phase, message) => setStatus({ phase, message }),
+      diagnostics: setDiagnostics,
+    })
+    controls.current = connection
     return () => {
-      controller.abort()
-      schedule.current = () => {}
+      connection.dispose()
+      controls.current = null
     }
-  }, [document, role])
+  }, [document, role, origin, count, fps, store, cache])
+  useEffect(() => {
+    controls.current?.setDisplayWindow(displayWindow)
+  }, [displayWindow])
+  function seek(next: number) {
+    controls.current?.stop()
+    store.publish({
+      cutId: document.activeCutId,
+      frame: Math.min(end + workRange.postRollFrames, Math.max(origin - workRange.preRollFrames, next)),
+    })
+  }
   return (
-    <div className="clipComposite">
-      <canvas
-        ref={canvas}
-        hidden={drawn === null || (!playing && drawn !== frame)}
-        aria-label="タイムラインの合成結果"
-        data-rendered-frame={drawn ?? undefined}
-      />
-      {message && <small role="status">{message}</small>}
-    </div>
+    <>
+      <div className="clipComposite" data-playback-state={status.phase}>
+        <div className="clipCanvasViewport">
+          <canvas
+            ref={surface}
+            hidden
+            aria-label="タイムラインの合成結果"
+            style={
+              zoom ? { width: size.width * zoom, height: size.height * zoom, maxHeight: 'none' } : undefined
+            }
+          />
+        </div>
+        {status.message && <small role="status">{status.message}</small>}
+        {diagnostics && <small role="status">{diagnostics}</small>}
+      </div>
+      <div className="clipTimelineControls">
+        <button onClick={() => seek(frame - 1)}>前コマ</button>
+        <button onClick={() => controls.current?.toggle(first ?? origin, last ?? end)}>
+          {status.phase === 'stopped' ? '再生' : '停止'}
+        </button>
+        <button onClick={() => seek(frame + 1)}>次コマ</button>
+        <label>
+          <input
+            type="checkbox"
+            defaultChecked
+            onChange={(e) => {
+              loop.current = e.target.checked
+            }}
+          />
+          ループ
+        </label>
+        <label>
+          <input
+            type="number"
+            aria-label="プレビューのコマ"
+            value={frame}
+            onChange={(e) => {
+              if (Number.isSafeInteger(e.target.valueAsNumber)) seek(e.target.valueAsNumber)
+            }}
+          />
+          コマ
+        </label>
+      </div>
+      <label className="clipPreviewZoom">
+        表示倍率
+        <select
+          aria-label="プレビューの表示倍率"
+          value={zoom}
+          onChange={(event) => setZoom(Number(event.target.value))}
+        >
+          <option value={0}>全体表示</option>
+          {[0.25, 0.5, 1, 2, 4].map((scale) => (
+            <option key={scale} value={scale}>
+              {scale * 100}%
+            </option>
+          ))}
+        </select>
+      </label>
+      <details>
+        <summary>再生範囲</summary>
+        <div className="clipTimelineControls">
+          <label>
+            開始
+            <input
+              type="number"
+              aria-label="再生開始コマ"
+              min={origin}
+              max={end}
+              value={first ?? ''}
+              placeholder={String(origin)}
+              onChange={(e) => {
+                controls.current?.stop()
+                setFirst(Number.isSafeInteger(e.target.valueAsNumber) ? e.target.valueAsNumber : null)
+              }}
+            />
+          </label>
+          <label>
+            終了
+            <input
+              type="number"
+              aria-label="再生終了コマ"
+              min={origin}
+              max={end}
+              value={last ?? ''}
+              placeholder={String(end)}
+              onChange={(e) => {
+                controls.current?.stop()
+                setLast(Number.isSafeInteger(e.target.valueAsNumber) ? e.target.valueAsNumber : null)
+              }}
+            />
+          </label>
+        </div>
+      </details>
+    </>
   )
 }

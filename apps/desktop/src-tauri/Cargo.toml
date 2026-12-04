@@ -1,6 +1,6 @@
 [package]
 name = "xsheet-remap"
-version = "0.1.894"
+version = "0.1.895"
 description = "CSP timesheet remapping workflow"
 authors = ["xsheet-remap contributors"]
 license = "GPL-3.0-or-later"

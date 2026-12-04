@@ -944,13 +944,13 @@
   }
 }
 
-.audioSheetPlayhead {
-  stroke: #f05b51;
-  stroke-width: 0.0022;
+/* Keep the moving rule legible without filtering the page-sized SVG on every frame. */
+.audioSheetPlayhead, .audioSheetPlayheadHalo {
   vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.9));
   pointer-events: none;
 }
+.audioSheetPlayhead { stroke: #f05b51; stroke-width: 1px; }
+.audioSheetPlayheadHalo { stroke: rgb(255 255 255 / 0.8); stroke-width: 3px; }
 
 .dialogueAudioTrackName { display: grid; gap: 4px; padding: 5px 7px; font-size: 11px; }
 .dialogueAudioTrackName input { width: 100%; box-sizing: border-box; }

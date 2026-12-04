@@ -16,6 +16,7 @@ export function SheetPlayheadOverlay({ store, frame, cutId, layout, page, contin
   if (row < 0 || row >= layout.frames.rowCount) return null
   const y = sheetGridRowY(layout, row) + layout.frames.rowHeight / 2
   return <svg className="sheetTransientOverlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+    <line className="audioSheetPlayheadHalo" x1="0" x2="1" y1={y} y2={y} />
     <line className="audioSheetPlayhead" x1="0" x2="1" y1={y} y2={y} />
   </svg>
 }

@@ -747,6 +747,7 @@ export function SheetPanel(props: {
     }
     return clock.subscribe(syncPage)
   },[clock, preview, previewCutId, previewPages, previewPage, showPreviewPage])
+  const restorePreviewDock = useCallback(() => setPaneLayout(current => current.right ? current : { ...current, right: true }), [])
   const togglePreview = () => {
     setPreviewId(preview ? null : props.project.projectId)
     if (!preview) {
@@ -1476,8 +1477,8 @@ export function SheetPanel(props: {
         />
         <aside id="sheet-right-pane" className="sheetDock sheetDockRight" aria-label={clipWorkspace ? 'レイヤー' : uiText.assets.title} hidden={!paneLayout.right}>
           <div className={preview ? 'dockBody clipPlaybackLayout' : 'dockBody'}>
-            {preview && paneLayout.right && <Suspense fallback={<span>読み込み中…</span>}><ClipPlaybackDock key={props.activeCutId} document={props.clipTimelineDocument!} project={props.project} role={role} setRole={setRoleOverride} store={clock}
-              raw={raw} setRaw={setRaw} bands={bands} setBands={setBands} disabled={protectedRevision} change={props.onClipProjectChange!} close={togglePreview}/></Suspense>}
+            {preview && <Suspense fallback={<span>読み込み中…</span>}><ClipPlaybackDock key={props.activeCutId} document={props.clipTimelineDocument!} project={props.project} role={role} setRole={setRoleOverride} store={clock}
+              raw={raw} setRaw={setRaw} bands={bands} setBands={setBands} disabled={protectedRevision} change={props.onClipProjectChange!} close={togglePreview} visible={paneLayout.right} restoreDock={restorePreviewDock}/></Suspense>}
             {clipWorkspace ? <ClipLayerPanel key={props.project.projectId} project={props.project} activeCutId={props.activeCutId}
               playback={preview ? {store:clock, role} : undefined}
               activeSheetRevisionId={props.activeSheetRevisionId}

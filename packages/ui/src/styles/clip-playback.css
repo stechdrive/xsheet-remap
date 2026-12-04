@@ -1,0 +1,17 @@
+.clipPlaybackDock, .clipCameraTransfer { padding:6px; min-width:0; }
+.clipPlaybackDock header, .clipTimelineControls { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-block:3px; }
+.clipPlaybackDock header { justify-content:space-between; }
+.clipCanvasViewport { max-height:24vh; overflow:auto; background:#333; }
+.clipComposite canvas { margin-inline:auto; display:block; width:100%; max-height:24vh; object-fit:contain; background:#333; }
+.clipComposite canvas[hidden] { display:none; }
+.clipPreviewZoom { display:inline-flex; align-items:center; gap:4px; }
+.clipPreviewWindow { margin:0; overflow:auto; font:14px system-ui, sans-serif; color:#202124; background:#ecebe6; }
+.clipPreviewWindow *, .clipPreviewWindow *::before, .clipPreviewWindow *::after { box-sizing:border-box; }
+.clipPreviewWindow :is(button, input, select) { font:inherit; }
+.clipPreviewWindow button { padding:4px 8px; border:1px solid #a7aca8; border-radius:5px; color:#1f2421; background:#fafaf7; cursor:pointer; }
+.clipPreviewWindow .clipPlaybackDock { min-height:180px; height:100dvh; display:flex; flex-direction:column; }
+.clipPreviewWindow .clipComposite { min-height:70px; display:flex; flex-direction:column; flex:1 1 auto; }
+.clipPreviewWindow .clipCanvasViewport { min-height:0; max-height:none; flex:1 1 auto; }
+.clipPreviewWindow .clipCanvasViewport canvas { height:100%; max-height:none; }
+.clipComposite small { display:block; overflow:auto; max-height:3em; }
+.clipTimelineControls input[type=number] { width:6em; }

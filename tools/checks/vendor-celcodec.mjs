@@ -3,8 +3,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 
-const version = '0.10.0'
-const sha256 = '78ee60458a5ceaa036565773c9293afdcee0bb6c5e89981cba7c0edf4e046cbe'
+const version = '0.11.0'
+const sha256 = 'd238c40004b24f595e9959e01b0e260297c6ac77a4f94b4da5fd922577fad94d'
 const filename = `celcodec-${version}-${sha256.slice(0, 12)}.tgz`
 
 export function checkPinnedCelcodec(root) {

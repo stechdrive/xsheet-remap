@@ -14,7 +14,7 @@ for (const query of ['?app=remap', '?app=sheet-corrector']) {
     const search = page.getByRole('searchbox', { name: 'ライブラリ名・ライセンスで検索' })
     await search.fill('celcodec')
     const entry = page.locator('.licenseEntry').filter({ has: page.getByText('celcodec', { exact: true }) })
-    await expect(entry).toContainText('0.10.0 · GPL-3.0-or-later')
+    await expect(entry).toContainText('0.11.0 · GPL-3.0-or-later')
     await activateControl(page, entry.locator('summary'))
     await expect(entry).toContainText('Copyright (c) 2025-2026 stechdrive')
     await expect(entry).toContainText('END OF TERMS AND CONDITIONS')

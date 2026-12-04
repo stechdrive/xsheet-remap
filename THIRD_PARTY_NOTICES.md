@@ -31,7 +31,7 @@ are shared without removing component-specific copyright notices.
 | pako 2.1.0 | MIT AND Zlib | Compression used by ag-psd; licenses reproduced below |
 | LINE Seed JP via `@fontsource/line-seed-jp` | OFL-1.1 | Bundled UI font files and extracted vertical glyph outlines (copyright LY Corporation) |
 | sql.js 1.15.1 / SQLite | MIT / Public domain | Direct CLIP database editing |
-| celcodec 0.10.0 | GPL-3.0-or-later | CLIP parsing, material restoration and document editing. [Package with corresponding source](vendor/celcodec-0.10.0-78ee60458a5c.tgz) |
+| celcodec 0.11.0 | GPL-3.0-or-later | CLIP parsing, material restoration and document editing. [Package with corresponding source](vendor/celcodec-0.11.0-d238c40004b2.tgz) |
 
 ## Transitive Dependencies
 
@@ -376,7 +376,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## celcodec 0.10.0
+## celcodec 0.11.0
 
 Copyright (c) 2025-2026 stechdrive. celcodec is licensed under
 [GPL-3.0-or-later](LICENSE). Its TypeScript source, build script, compiler

@@ -107,7 +107,8 @@ test('@isolated full-HD CLIP presents every exposure at 24 fps and reuses frames
     const frames = await counts.evaluate((r) => r.frames.slice(0, 48))
     expect(frames.map((f) => f.n)).toEqual(Array.from({ length: 48 }, (_, i) => i % 24))
     expect(Math.abs(frames[47].time - frames[0].time - (47 * 1000) / 24)).toBeLessThan(65)
-    // Three full scenes: both red, mixed, both blue. The first still is already ready.
+    // Both red, mixed, both blue. Reassigning blue at frame 16 reuses the same composition.
+    // The initial red still is already cached.
     const renders = await renderCount()
     expect(renders).toBe(pass === 0 ? 2 : 0)
     await stop()

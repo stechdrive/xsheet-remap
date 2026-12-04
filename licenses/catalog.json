@@ -20,7 +20,7 @@
     "licenses/upstream/webview2-license.txt": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
     "licenses/upstream/webview2-macros-license.txt": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
     "apps/web/public/vad/models/silero_vad.onnx": "7671cd04b004e9076da0d4a7b1a5aec36adf161c39230c1cb94a4fd5db6bbd28",
-    "npm": "c4ddcaea7625964f18cf609d03f6f3a2df924bb0006964019bb23998a20a82fb"
+    "npm": "decfc40c133c3ed499c26fa0022e87f183056bf4c921c4fd924556b80099aa1e"
   },
   "projectLicenseTextId": "605e9047a563c5c8396ffb18232aa4304ec56586aee537c45064c6fb425e44ad",
   "nativePackages": [
@@ -489,10 +489,10 @@
       ]
     },
     {
-      "id": "npm:celcodec@0.10.0",
+      "id": "npm:celcodec@0.11.0",
       "group": "web",
       "name": "celcodec",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "license": "GPL-3.0-or-later",
       "source": "",
       "textIds": [

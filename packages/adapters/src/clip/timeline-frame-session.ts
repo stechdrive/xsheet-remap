@@ -1,7 +1,7 @@
 import initSqlJs from 'sql.js'
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import { createFrameRenderer, type FrameRendererOptions, type FrameRenderOptions } from 'celcodec/render'
-import type { TimelinePlayback } from 'celcodec/document'
+import { playbackFrameKey, type TimelinePlayback } from 'celcodec/document'
 import { codecMessage } from './material/celcodec'
 import { openClipSession } from './session'
 import { nativeId } from './celcodec-plan'
@@ -32,7 +32,7 @@ export function timelineFrameSession(
   let document: ReturnType<typeof openClipSession> | undefined
   let timelineId = ''
   const controller = new AbortController()
-  // A single preceding state avoids hashing held cels over and over without retaining a scene for every frame.
+  // Send compact keys to the display cache; held frames only need to be hashed once.
   let previousState: string | undefined
   let previousKey = ''
   let localKey = 0
@@ -60,21 +60,7 @@ export function timelineFrameSession(
         evaluation ??= document.createPlayback(timelineId)
         const keys: string[] = []
         for (let i = 0; i < data.count; i++) {
-          const frame = evaluation.evaluate(data.frame + i, policy)
-          // A cel channel's numeric sample is its key ordinal. The tag and resolved layer identify
-          // the drawing. Reassigning the same cel at a later key must reuse the same composition.
-          const state = JSON.stringify(
-            frame.layers.map((layer) => ({
-              ...layer,
-              channels: layer.channels.map((channel) =>
-                channel.property === 'ImageCelName' &&
-                channel.axis === undefined &&
-                channel.sample.status === 'value'
-                  ? { ...channel, sample: { status: 'value', tag: channel.sample.tag } }
-                  : channel,
-              ),
-            })),
-          )
+          const state = playbackFrameKey(evaluation.evaluate(data.frame + i, policy))
           if (state !== previousState) {
             previousKey = globalThis.crypto?.subtle
               ? await nativeId('preview-evaluated-layers', state)

@@ -1,6 +1,6 @@
 {
   "name": "@xsheet-remap/adapters",
-  "version": "0.1.895",
+  "version": "0.1.896",
   "private": true,
   "type": "module",
   "main": "src/index.ts",
@@ -18,7 +18,7 @@
     "@tauri-apps/api": "^2.12.4",
     "@xsheet-remap/core": "*",
     "@zxing/library": "0.23.0",
-    "celcodec": "file:../../vendor/celcodec-0.10.0-78ee60458a5c.tgz",
+    "celcodec": "file:../../vendor/celcodec-0.11.0-d238c40004b2.tgz",
     "fflate": "^0.8.3",
     "jsqr": "1.4.0",
     "qrcode-generator": "2.0.4",

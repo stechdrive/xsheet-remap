@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import {
   heldClipKey,
   baseTimingProcessId,
@@ -101,7 +101,31 @@ export default function ClipTrackSheet({
     })
   }, [allColumns, doc.nodes, hidden])
   const offset = Math.min(columnPage, Math.max(0, Math.ceil(columns.length / 24) - 1))
-  const visible = columns.slice(offset * 24, offset * 24 + 24)
+  const visible = useMemo(() => columns.slice(offset * 24, offset * 24 + 24), [columns, offset])
+  const rows = useMemo(() => Array.from({ length: Math.max(0, Math.min(24, end - start + 1)) }, (_, i) => {
+    const f = start + i
+    const rel = f - origin
+    const cells = visible.map(({ node, anim, motion, path }) => {
+      const key = heldClipKey(anim?.frames, rel)
+      const label = labels.get(node.id)?.get(rel)
+      const fixed = !anim && !motion?.size && i === 0 && !['folder', 'animation', 'audio', 'video'].includes(node.kind)
+      const text = [
+        key ? (key.frame === rel ? (key.value ?? '×') : '│') : '',
+        label === 'inbetween' ? '○' : label === 'reverse' ? '●' : '',
+        motion?.has(rel) ? '◆' : '',
+        fixed ? '固定' : '',
+      ].join('')
+      return { id: node.id, title: path + ' ' + f + 'コマ', text }
+    })
+    return { frame: f, cells }
+  }), [end, start, origin, visible, labels])
+  const selectCell = useCallback((id: string, f: number) => {
+    setColumn(id)
+    store.publish({ cutId, frame: f })
+  }, [store, cutId])
+  const celOptions = useMemo(() => active && doc.nodes
+    .filter(n => n.parentId === active.node.id && clipEffectiveCel(doc, active.node.id, n.name)?.id === n.id)
+    .map(n => <option key={n.id}>{n.name}</option>), [active, doc])
   const execute = (f: () => CutProject) => {
     try {
       change(f())
@@ -157,41 +181,9 @@ export default function ClipTrackSheet({
             </tr>
           </thead>
           <tbody>
-            {Array.from({ length: Math.max(0, Math.min(24, end - start + 1)) }, (_, i) => start + i).map((f) => (
-              <tr key={f} aria-current={frame === f ? 'step' : undefined}>
-                <th>{f}</th>
-                {visible.map((c) => {
-                  const rel = f - origin,
-                    key = heldClipKey(c.anim?.frames, rel)
-                  const marked = c.motion?.has(rel)
-                  return (
-                    <td key={c.node.id}>
-                      <button
-                        aria-pressed={column === c.node.id && frame === f}
-                        title={c.path + ' ' + f + 'コマ'}
-                        onClick={() => {
-                          setColumn(c.node.id)
-                          seek(f)
-                        }}
-                      >
-                        {key ? (key.frame === rel ? (key.value ?? '×') : '│') : ''}
-                        {labels.get(c.node.id)?.get(rel) === 'inbetween'
-                          ? '○'
-                          : labels.get(c.node.id)?.get(rel) === 'reverse'
-                            ? '●'
-                            : ''}
-                        {marked ? '◆' : ''}
-                        {!c.anim &&
-                        !c.motion?.size &&
-                        f === start &&
-                        !['folder', 'animation', 'audio', 'video'].includes(c.node.kind)
-                          ? '固定'
-                          : ''}
-                      </button>
-                    </td>
-                  )
-                })}
-              </tr>
+            {rows.map(row => (
+              <TrackRow key={row.frame} row={row} current={row.frame === frame}
+                column={column} select={selectCell} />
             ))}
           </tbody>
         </table>
@@ -212,13 +204,7 @@ export default function ClipTrackSheet({
               }
             >
               <option value="">×</option>
-              {doc.nodes
-                .filter(
-                  (n) => n.parentId === active.node.id && clipEffectiveCel(doc, active.node.id, n.name)?.id === n.id,
-                )
-                .map((n) => (
-                  <option key={n.id}>{n.name}</option>
-                ))}
+              {celOptions}
             </select>
           </label>
           <button
@@ -269,3 +255,23 @@ export default function ClipTrackSheet({
     </section>
   )
 }
+
+// The current and previous rows are the only ones whose state changes on a clock tick.
+const TrackRow = memo(function TrackRow({ row, current, column, select }: {
+  row: { frame: number; cells: { id: string; title: string; text: string }[] }
+  current: boolean
+  column: string
+  select: (id: string, frame: number) => void
+}) {
+  return (
+    <tr aria-current={current ? 'step' : undefined}>
+      <th>{row.frame}</th>
+      {row.cells.map(cell => (
+        <td key={cell.id}>
+          <button aria-pressed={current && column === cell.id} title={cell.title}
+            onClick={() => select(cell.id, row.frame)}>{cell.text}</button>
+        </td>
+      ))}
+    </tr>
+  )
+})

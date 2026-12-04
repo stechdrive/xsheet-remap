@@ -53,7 +53,7 @@ async function observePlayback(canvas: Locator) {
   })
 }
 
-test('CLIP composite pixels follow the playhead, a single raw track edit and undo', async ({ page }) => {
+test('@isolated CLIP composite pixels follow a raw track edit and undo, then play in the track sheet at 24 fps', async ({ page }) => {
   const { dock, canvas, clock } = await openPreview(page)
   const pixel = () =>
     canvas.evaluate((c) => [...(c as HTMLCanvasElement).getContext('2d')!.getImageData(32, 24, 1, 1).data])
@@ -70,9 +70,28 @@ test('CLIP composite pixels follow the playhead, a single raw track edit and und
   await expect.poll(pixel, { timeout: 30_000 }).toEqual([255, 0, 0, 255])
   await activateControl(page, page.getByRole('button', { name: '元に戻す', exact: true }))
   await expect.poll(pixel, { timeout: 30_000 }).toEqual([0, 0, 255, 255])
+  await activateControl(page, dock.getByLabel('ループ'))
+  const counts = await observePlayback(canvas)
+  // Observe the app's terminal state without repeatedly walking the accessibility tree while it plays.
+  const finished = await dock.locator('.clipComposite').evaluateHandle(panel => ({
+    status: new Promise<string>(resolve => {
+      const observer = new MutationObserver(() => {
+        if (panel.getAttribute('data-playback-state') === 'stopped') {
+          observer.disconnect()
+          resolve(panel.querySelector('[role="status"]')?.textContent ?? '')
+        }
+      })
+      observer.observe(panel, { attributes: true, attributeFilter: ['data-playback-state'] })
+    }),
+  }))
   await activateControl(page, dock.getByRole('button', { name: '再生', exact: true }))
-  await expect.poll(() => clock.inputValue()).not.toBe('12')
-  await activateControl(page, dock.getByRole('button', { name: '停止', exact: true }))
+  expect(await finished.evaluate(result => result.status)).toBe('24 fpsで再生完了')
+  const frames = await counts.evaluate(r => r.frames)
+  expect(frames.map(f => f.n)).toEqual(Array.from({ length: 13 }, (_, i) => 11 + i))
+  expect(Math.abs(frames[12].time - frames[0].time - 500)).toBeLessThan(65)
+  await expect(clock).toHaveValue('24')
+  await expect(raw.locator('tr[aria-current="step"] th')).toHaveText('24')
+  await expect(raw.getByTitle('xsheet-remap / LO / 確認 / A 24コマ', { exact: true })).toHaveAttribute('aria-pressed', 'true')
   await activateControl(page, dock.getByRole('button', { name: '紙シート' }))
   await expect(
     page.getByRole('tree', { name: 'CLIPレイヤーツリー' }).getByText('露出中').first(),

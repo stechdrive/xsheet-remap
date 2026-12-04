@@ -9,17 +9,19 @@ import { waitForPaperPaint } from '../paper-paint-contract'
 
 for (const template of [digitalStandardSheetTemplate, standardA3SheetTemplate]) test(`reference triangle editing and enclosure pixels in screen/PNG (${template.templateId})`, async ({ page }, info) => {
   let project = createProjectFromTemplate(template)
+  // Keep the playhead on its opening row so its line and halo do not cover the measured ink.
+  const symbolFrame = project.logicalSheet.frameOrigin + 4
   for (const [track, label] of [['A', '1'], ['B', '12'], ['C', '123']]) {
     const created = createKey(project, track, label, 'manual', undefined, 'cell')
-    project = setEvent(created.project, track, 1, created.key.keyId, 'cell')
+    project = setEvent(created.project, track, symbolFrame, created.key.keyId, 'cell')
   }
-  project = setTimingSpecialEvent(project, 'D', 1, 'inbetween', 'cell')
+  project = setTimingSpecialEvent(project, 'D', symbolFrame, 'inbetween', 'cell')
   project.logicalSheet.referenceMarks = [
-    { sheetRole: 'cell', paperTrack: 'A', frame: 3 },
-    { sheetRole: 'cell', paperTrack: 'D', frame: 2, shape: 'circle' },
+    { sheetRole: 'cell', paperTrack: 'A', frame: symbolFrame + 2 },
+    { sheetRole: 'cell', paperTrack: 'D', frame: symbolFrame + 1, shape: 'circle' },
   ]
   const context = createSheetRenderModelContext(project, template)
-  const circleRect = inputTextRenderItemsForPage(context, context.pages[0]).find(item => item.paperTrack === 'D')!.rect
+  const circleRect = inputTextRenderItemsForPage(context, context.pages[0]).find(item => item.paperTrack === 'D' && item.frame === symbolFrame)!.rect
   const enclosureRect = { ...circleRect, y: circleRect.y + circleRect.h }
   const archive = await encodeProjectArchive(createProjectDocumentFromCutProject(project, { sheetTemplate: template }))
   await page.goto('./')
@@ -35,7 +37,7 @@ for (const template of [digitalStandardSheetTemplate, standardA3SheetTemplate]) 
   // Expose the full cell group on narrow viewports before pointing at it.
   await activateControl(page, page.getByRole('button', { name: 'シート編集', exact: true }))
   await ready()
-  const event = (track: string) => page.locator(`[data-timeline-event-role="cell"][data-timeline-event-track="${track}"][data-timeline-event-frame="1"]`)
+  const event = (track: string) => page.locator(`[data-timeline-event-role="cell"][data-timeline-event-track="${track}"][data-timeline-event-frame="${symbolFrame}"]`)
   const contextMenu = async (track: string) => {
     // CanvasKit owns the visible paper; retained SVG shapes supply geometry,
     // while pointer input is routed through the paper hit tester.
@@ -161,7 +163,7 @@ for (const template of [digitalStandardSheetTemplate, standardA3SheetTemplate]) 
   expect(Math.abs(pngEnclosure.width - pngEnclosure.height)).toBeLessThanOrEqual(1)
   expect(pngEnclosure.width).toBeGreaterThan(Math.min(enclosureRect.w * context.pageSize.widthPx, enclosureRect.h * context.pageSize.heightPx) * .7)
   for (const track of ['A', 'B', 'C']) {
-    const rect = inputTextRenderItemsForPage(context, context.pages[0]).find(item => item.paperTrack === track)!.rect
+    const rect = inputTextRenderItemsForPage(context, context.pages[0]).find(item => item.paperTrack === track && item.frame === symbolFrame)!.rect
     const ink = await measureInk(readFileSync(saved).toString('base64'), { x: rect.x * context.pageSize.widthPx, y: rect.y * context.pageSize.heightPx, w: rect.w * context.pageSize.widthPx, h: rect.h * context.pageSize.heightPx }, 1, .01)
     const outline = await event(track).locator('.eventReferenceSymbol').evaluate(element => {
       const { width, height } = (element as SVGGraphicsElement).getBBox()

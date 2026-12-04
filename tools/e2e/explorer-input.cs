@@ -48,8 +48,13 @@ public static class ExplorerInput {
         var previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
         try {
             var r=Screen.PrimaryScreen.WorkingArea;
-            int width=explorer ? Math.Max(500,(int)(r.Width*.36)) : r.Width;
-            if(!SetWindowPos(window,IntPtr.Zero,r.Left,r.Top,width,r.Height,0x0050)) throw new InvalidOperationException("Could not place test window");
+            // These two test-owned windows share the foreground during the OS drop.
+            // Disjoint bounds keep either one from covering the other's hit point.
+            int explorerWidth=Math.Min(r.Width/2,Math.Max(500,(int)(r.Width*.36)));
+            int left=explorer ? r.Left : r.Left+explorerWidth;
+            int width=explorer ? explorerWidth : r.Width-explorerWidth;
+            var topmost=new IntPtr(-1); // HWND_TOPMOST; both windows close with the test.
+            if(!SetWindowPos(window,topmost,left,r.Top,width,r.Height,0x0050)) throw new InvalidOperationException("Could not place test window");
         } finally { SetThreadDpiAwarenessContext(previous); }
     }
     public static int[] ClientBounds(IntPtr window) {

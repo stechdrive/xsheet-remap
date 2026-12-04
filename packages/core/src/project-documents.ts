@@ -1,5 +1,6 @@
 import type { Annotation, AnnotationStroke, AnnotationText, AssetRoot, CellBinding, CspTrackSlot, CutAsset, CutGroupProjectDocument, CutMetadata, CutProject, CutSheetDocument, CutSheetMetadata, ProductionMetadata, SharedRegisteredCellCatalog, SheetMemo, SheetRevisionDocument, SheetViewState, StackGuideLabel, StackGuideLabelPlacementState, TimedRangeCue, TimelineInkMemo, TimingKey } from './types'
 import { parseSheetTemplate, sheetTemplatePresets, standardA3SheetTemplate, type SheetTemplate } from './sheet-template'
+import { validateNativeTrackEdits } from './clip-timeline-workspace'
 import { normalizeLogicalSheetWorkRange } from './logical-sheet'
 import { migrateAnnotation } from './annotations'
 import { normalizeTimingReferenceMarks } from './timing-reference'
@@ -99,6 +100,8 @@ export function parseProjectDocument(input: unknown): CutGroupProjectDocument {
   const activeCutId = cuts.some(cut => cut.cutId === document.activeCutId) ? document.activeCutId : cuts[0]!.cutId
   const extensions = parseProjectExtensions(document.extensions)
   for (const cut of cuts) for (const revision of cut.revisions) {
+    validateNativeTrackEdits(revision.logicalSheet.rawClipFrames)
+    validateNativeTrackEdits(revision.logicalSheet.directClipKeys)
     validateProcessTimings({ correctionLayers: document.correctionLayers, logicalSheet: { ...revision.logicalSheet, keys: registeredCells.keys } })
   }
   return migrateImportedPaperTrackPlacement({
@@ -663,7 +666,7 @@ function blankSharedCutProject(baseProject: CutProject, cutInput: Partial<CutMet
       durationFrames: baseProject.logicalSheet.durationFrames,
       events: [],
       referenceMarks: [],
-      processTimings: emptyProcessTimings(baseProject.logicalSheet),
+      processTimings: emptyProcessTimings(baseProject.logicalSheet), rawClipFrames: undefined, directClipKeys: undefined,
     },
     memos: [],
     timedRangeCues: [],
@@ -713,6 +716,8 @@ function sheetRevisionFromProject(
     events: project.logicalSheet.events,
     referenceMarks: project.logicalSheet.referenceMarks,
     processTimings: project.logicalSheet.processTimings,
+    rawClipFrames: project.logicalSheet.rawClipFrames,
+    directClipKeys: project.logicalSheet.directClipKeys,
   }
   return {
     revisionId,
@@ -969,7 +974,7 @@ function blankRevisionFromSource(source: SheetRevisionDocument, revisionId: stri
     ...duplicateRevisionFromSource(source, revisionId, order, name),
     sheetFields: {},
     pageFields: {},
-    logicalSheet: { ...cloneRevision(source).logicalSheet, events: [], referenceMarks: [], processTimings: emptyProcessTimings(source.logicalSheet) },
+    logicalSheet: { ...cloneRevision(source).logicalSheet, events: [], referenceMarks: [], rawClipFrames: undefined, directClipKeys: undefined, processTimings: emptyProcessTimings(source.logicalSheet) },
     memos: [],
     timedRangeCues: [],
   }

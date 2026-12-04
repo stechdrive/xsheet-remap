@@ -1,4 +1,22 @@
 .clipLayerPanel { --clip-palette-bg: #eceeed; --clip-drop-color: #c44343; display: flex; flex-direction: column; height: 100%; min-height: 0; color: #303633; background: var(--clip-palette-bg); font-size: 12px; border: 1px solid #bcc1be; }
+.clipWorkspace .sheetDockRight .clipPlaybackLayout { display:flex; flex-direction:column; }
+.clipPlaybackLayout > .clipPlaybackDock { flex:0 0 auto; max-height:55%; overflow:auto; }
+.clipPlaybackLayout > :last-child { min-height:0; flex:1 1 auto; }
+.clipPlaybackDock, .clipCameraTransfer, .clipTrackSheet { padding:6px; min-width:0; }
+.clipPlaybackDock header, .clipTimelineControls { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-block:3px; }
+.clipPlaybackDock header { justify-content:space-between; }
+.clipComposite canvas { display:block; width:100%; max-height:24vh; object-fit:contain; background:#333; }
+.clipComposite canvas[hidden] { display:none; }
+.clipComposite small { display:block; overflow:auto; max-height:3em; }
+.clipTimelineControls input[type=number] { width:6em; }
+.clipTrackSheet { flex:1; min-height:0; min-width:0; display:flex; flex-direction:column; overflow:auto; }
+.clipTracksScroll { overflow:auto; }
+.clipTrackSheet table { border-collapse:collapse; background:white; color:#24332f; }
+.clipTrackSheet td, .clipTrackSheet th { border:1px solid #a7b3af; padding:2px; }
+.clipTrackSheet td button { width:100%; min-width:3em; min-height:1.3em; }
+.clipTrackSheet tr[aria-current=step] { background:#e1f0eb; }
+.clipTrackSheet button[aria-pressed=true] { outline:2px solid #317568; }
+.clipLayerRow[data-exposed=true] { box-shadow:inset 3px 0 #39846e; }
 .clipWorkspace .sheetDockRight .dockBody { height: 100%; min-height: 0; padding: 0; overflow: hidden; }
 .clipLayerPanel input, .clipLayerPanel select { min-width: 0; max-width: 100%; font-size: 12px; }
 .clipLayerPanel button { border-radius: 2px; padding: 3px 6px; }

@@ -5,7 +5,7 @@ import { emptyProjectFileLocation, type ProjectFileLocation } from './projectFil
 import { documentFileKind, readBrowserSheetLink, type OpenedSheetLink, type DocumentFileKind, type DocumentFileSource } from '@xsheet-remap/adapters'
 import { planPaperTranscriptionImport, type PaperTranscriptionImportOptions, type PaperTranscriptionRequest, type PaperTranscriptionResult } from '@xsheet-remap/core'
 import { isCompositionKey } from './compositionKeyboard'
-import { baseTimingProcessId, baseTimingProject, setBaseTimingProcess, remapClipTracks, type ClipTrackCorrespondence } from '@xsheet-remap/core'
+import { synchronizeFollowedExposures, baseTimingProcessId, baseTimingProject, setBaseTimingProcess, remapClipTracks, type ClipTrackCorrespondence } from '@xsheet-remap/core'
 import { applySheetLabelNormalizationPlan, updateSheetKeyDisplayLabel, type SheetLabelNormalizationPlan } from '@xsheet-remap/core'
 import type { CutGroupProjectDocument } from '@xsheet-remap/core'
 import { nextProjectTimingHit, timingBoundaryLabel, timingInputRangeAt, timingRangeStep, timingSelectionAfterEntry } from './sheetTimingNavigation'
@@ -457,7 +457,8 @@ export function useAppController({ appKind = 'editor', collapseEditorSheetPanes 
       window.alert('このシートは編集保護中です。シート履歴のメニューから保護を解除してください。')
       return false
     }
-    nextProject = synchronizeClipBindings(nextProject)
+    try { nextProject = synchronizeFollowedExposures(synchronizeClipBindings(nextProject)) }
+    catch (error) { window.alert(error instanceof Error ? error.message : String(error)); return false }
     if (nextProject.logicalSheet.processTimings && nextProject.correctionLayers !== projectRef.current.correctionLayers) updateActiveCutProjectInDocument(projectDocument, nextProject)
     const previousProject = projectRef.current
     const previousProcess = previousProject.logicalSheet.processTimings?.activeProcessId

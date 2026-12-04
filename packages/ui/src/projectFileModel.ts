@@ -1,6 +1,6 @@
 import { activeCutProjectFromDocument, assetAbsolutePath, type CutGroupProjectDocument } from '@xsheet-remap/core'
 import {
-  isTauriHost,
+  clipSourceBytes, readClipFile, isTauriHost,
   nativeFileSource,
   projectFileErrorCanRecoverFromBackup,
   readProjectBackup,
@@ -28,10 +28,30 @@ export async function loadProjectDocumentFile({ file, nativePath }: DocumentFile
     recoveredFromBackup = true
   }
   return {
-    document: await hydrateProjectAssetPreviews(decodedProject.document),
+    document: await hydrateProjectAssetPreviews(await hydrateLegacyClipTimeline(decodedProject.document)),
     projectFilePath: !recoveredFromBackup ? nativePath ?? null : null,
     recoveredFromBackup,
   }
+}
+
+async function hydrateLegacyClipTimeline(document: CutGroupProjectDocument): Promise<CutGroupProjectDocument> {
+  const state = document.clipDocument
+  if (!state?.source || !state.sourceTimelines?.some(time => !time.motionTracks)) return document
+  const data = await readClipFile(clipSourceBytes(state.source.dataUrl), state.source.fileName)
+  if (data.fileHash !== state.source.fileHash) throw new Error('保存されたCLIPと読み込み元のハッシュが一致しません。')
+  const layers = new Map(data.layers?.map(node => [node.id, node]))
+  const times = new Map(data.timelines.map(time => [time.id, time]))
+  return { ...document, clipDocument: { ...state,
+    importRole: state.importRole ?? activeCutProjectFromDocument(document).logicalSheet.keys.find(key => key.sheetRole)?.sheetRole,
+    nodes: state.nodes.map(node => {
+      const native = layers.get(node.id)
+      return !native?.animationControl ? node : { ...node, animationControl: native.animationControl, savedAnimationEnabled: native.savedAnimationEnabled }
+    }),
+    sourceTimelines: state.sourceTimelines.map(time => {
+      const native = times.get(time.id)
+      return !native || time.motionTracks ? time : { ...time, motionTracks: native.motionTracks, currentFrame: native.currentFrame }
+    }),
+  } }
 }
 
 export function projectRuntimeSourceImageUrls(document: CutGroupProjectDocument): Record<string, string> {

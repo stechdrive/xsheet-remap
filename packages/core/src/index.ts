@@ -545,6 +545,9 @@ export * from './clip-document-open'
 export * from './process-timing'
 export * from './clip-correspondence'
 export * from './clip-process-import'
+export { buildClipPreviewPlan } from './clip-document-plan'
+export * from './clip-timeline-workspace'
+export * from './clip-camera-cues'
 export {
   buildCspLayerTree,
   cspTopToBottomFromXdtsBottomToTop,

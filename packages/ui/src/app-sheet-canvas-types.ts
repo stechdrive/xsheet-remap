@@ -133,6 +133,7 @@ export type SheetCanvasProps = {
   clipProcessId?: string
   clipDropContext?: object
   clipFilterProcessId?: string
+  clipBands?: boolean
   clipShowProcessDifferences?: boolean
   onDropDiagnostic: (report: DropDiagnosticReport) => void
   onMoveTimelineEvent: (sourceHit: SheetHit, targetHit: SheetHit, sourceRange?: SheetRangeSelection) => void

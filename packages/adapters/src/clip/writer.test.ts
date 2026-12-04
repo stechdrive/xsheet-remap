@@ -57,7 +57,13 @@ describe('direct CLIP writer', () => {
   })
   it('imports legacy exports without changing their application model, identity or input bytes', async () => {
     const old = await writeLegacyClip(SQL, seed, { plan, canvas, fit: 'crop', images: {} }), snapshot = old.bytes.slice()
-    expect(await readClip(SQL, old.bytes, 'legacy.clip')).toEqual(await readLegacyClip(SQL, old.bytes, 'legacy.clip'))
+    const current = await readClip(SQL, old.bytes, 'legacy.clip')
+    const legacy = await readLegacyClip(SQL, old.bytes, 'legacy.clip')
+    expect(current.timelines.every(t => t.motionTracks?.length && Number.isFinite(t.currentFrame))).toBe(true)
+    const priorFields = structuredClone(current)
+    for (const time of priorFields.timelines) { delete time.motionTracks; delete time.currentFrame }
+    for (const layer of priorFields.layers ?? []) { delete layer.animationControl; delete layer.savedAnimationEnabled }
+    expect(priorFields).toEqual(legacy)
     expect(old.bytes).toEqual(snapshot)
     const updated = await writeClip(SQL, seed, { plan, canvas, fit: 'crop', images: {}, template: old.bytes })
     expect(await readClip(SQL, updated.bytes, 'legacy.clip')).toEqual(await readClip(SQL, old.bytes, 'legacy.clip'))

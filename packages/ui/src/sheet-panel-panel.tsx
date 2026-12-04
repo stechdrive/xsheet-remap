@@ -1,6 +1,8 @@
 import { SheetHiddenColumnsNotice } from './SheetHiddenColumnsNotice'
 import { SheetColumnAddMenuItems } from './SheetColumnAddMenuItems'
 import type { TimelineLaneAddition } from './sheetColumnModel'
+import { lazy, Suspense } from 'react'
+import { createAudioPlayheadStore } from './audioPlayheadStore'
 import { ClipLayerPanel } from './ClipLayerPanel'
 import type { RemapWorkMode } from './RemapWorkspaceBar'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
@@ -136,6 +138,9 @@ function timelineLanesForMemoTargetGeometry(
       .map(section => [section.role, [...(section.lanes ?? [])].sort((left, right) => left.order - right.order)]),
   )
 }
+
+const ClipPlaybackDock = lazy(() => import('./ClipPlaybackDock'))
+const ClipTrackSheet = lazy(() => import('./ClipTrackSheet'))
 
 export function SheetPanel(props: {
   appKind: MainAppKind
@@ -294,6 +299,7 @@ export function SheetPanel(props: {
   onAssetAssign: (assetId: string, hit: SheetHit | null, position?: { x: number; y: number }) => void
   onRegisteredCellAssign: (keyId: string, hit: SheetHit | null) => void
   onClipLayerAssign?: (layerId: string, hit: SheetHit | null) => void
+  clipTimelineDocument?: CutGroupProjectDocument
   onClipProjectChange?: (project: CutProject) => void
   onClipCorrespondence?: () => void
   onClipFiles?: (files: File[], parentId: string | null, beforeId?: string) => void
@@ -718,14 +724,47 @@ export function SheetPanel(props: {
   const [filteredClipProjectId, setFilteredClipProjectId] = useState<string | null>(null)
   const filterClipProcess = props.workMode !== 'sheet' && filteredClipProjectId === props.project.projectId
   const clipWorkspace = Boolean(props.project.clipDocument && props.onClipProjectChange && props.onClipFiles)
-  const showRightDock = props.workMode !== 'sheet'
+  const [previewId,setPreviewId] = useState<string | null>(null)
+  const preview = Boolean(props.clipTimelineDocument && previewId === props.project.projectId)
+  const [raw,setRaw] = useState(false), [bands,setBands] = useState(true)
+  const [roleOverride,setRoleOverride] = useState<SheetTimingRole>()
+  const hitRole = props.selectedHit?.role
+  const role = roleOverride ?? (hitRole==='action' || hitRole==='cell' ? hitRole : props.project.clipDocument?.importRole) ?? 'action'
+  const [localClock] = useState(() => createAudioPlayheadStore({ cutId:props.activeCutId,frame:props.project.logicalSheet.frameOrigin }))
+  const clock = props.audioPlayheadStore ?? localClock
+  const protectedRevision = !!props.sheetRevisions.find(r=>r.revisionId===props.activeSheetRevisionId)?.protected
+  useEffect(() => {
+    if (preview && props.selectedHit?.frame !== undefined) clock.publish({cutId:props.activeCutId,frame:props.selectedHit.frame})
+  },[clock,props.activeCutId,props.selectedHit,preview])
+  const { activeCutId: previewCutId, sheetPages: previewPages, activePageIndex: previewPage, setActivePageIndex: showPreviewPage } = props
+  useEffect(() => {
+    if (!preview) return
+    const syncPage = () => {
+      const at = clock.getSnapshot()
+      if (at.cutId !== previewCutId) return
+      const page = previewPages.find(p => at.frame >= p.frameStart && at.frame <= p.frameEnd)
+      if (page && page.pageIndex !== previewPage) showPreviewPage(page.pageIndex)
+    }
+    return clock.subscribe(syncPage)
+  },[clock, preview, previewCutId, previewPages, previewPage, showPreviewPage])
+  const togglePreview = () => {
+    setPreviewId(preview ? null : props.project.projectId)
+    if (!preview) {
+      setPaneLayout(current=>({...current,right:true}))
+      if (!props.selectedHit) {
+        const doc=props.project.clipDocument, time=doc?.sourceTimelines?.find(t=>t.id===doc.timelineIds?.[props.activeCutId])
+        if (time?.currentFrame !== undefined) clock.publish({cutId:props.activeCutId,frame:props.project.logicalSheet.frameOrigin+Math.round(time.currentFrame-time.startFrame)})
+      }
+    }
+  }
+  const showRightDock = props.workMode !== 'sheet' || preview
   const imageProcessId = props.newImageProcessId ?? props.activeCorrectionLayerId
   return (
     <TooltipSuppressionProvider suppressed={suppressSheetTooltips(editMode)}>
     <section className={`panel sheetLayout ${props.workMode ? 'remapSheetLayout' : ''}`}>
       <div
         className={[
-          'sheetWorkspace', clipWorkspace ? 'clipWorkspace' : '', props.workMode === 'sheet' ? 'remapSheetOnly' : '',
+          'sheetWorkspace', clipWorkspace ? 'clipWorkspace' : '', props.workMode === 'sheet' && !preview ? 'remapSheetOnly' : '',
           !clipWorkspace && paneLayout.left ? '' : 'leftDockClosed',
           showRightDock && paneLayout.right ? '' : 'rightDockClosed',
         ].filter(Boolean).join(' ')}
@@ -1200,6 +1239,7 @@ export function SheetPanel(props: {
                   className="workspaceRailAction sheetColumnAddMenu" placement="right-start" closeOnMenuItemClick>
                   <SheetColumnAddMenuItems template={props.template} onAdd={kind => sheetCanvasRef.current?.startColumnInsert(kind)} />
                 </ActionMenu>
+                {props.clipTimelineDocument && <button type="button" className="workspaceRailAction" aria-label="タイムラインの合成プレビュー" aria-pressed={preview} onClick={togglePreview}><span aria-hidden="true">▶</span></button>}
                 {props.railExternalActions}
                 <ActionMenu
                   label={<DisplaySettingsIcon />}
@@ -1251,6 +1291,7 @@ export function SheetPanel(props: {
                   </div>
                   <div className="sheetLayerMenuList" data-action-menu-keep-open>
                     <span className="actionMenuSectionLabel">描画レイヤー</span>
+                    {props.project.clipDocument && <label className="compactControl"><input type="checkbox" checked={bands} onChange={e=>setBands(e.target.checked)}/>修正素材の帯を表示</label>}
                     <label className="compactControl"><input type="checkbox" checked={props.showTemplate} onChange={event => props.onShowTemplateChange(event.currentTarget.checked)} />{uiText.sheet.paperSheetImage}</label>
                     <label className="compactControl"><input type="checkbox" checked={props.showTemplateGuides} onChange={event => props.onShowTemplateGuidesChange(event.currentTarget.checked)} />{uiText.sheet.templateGuides}</label>
                     <label className="compactControl"><input type="checkbox" checked={props.showTemplateLabels} onChange={event => props.onShowTemplateLabelsChange(event.currentTarget.checked)} />{uiText.sheet.templateLabels}</label>
@@ -1324,9 +1365,12 @@ export function SheetPanel(props: {
             onToggleSourceReference={props.onToggleSheetRevisionSourceReference}
             onDelete={props.onDeleteSheetRevision}
           />
-          <SheetCanvas
+          {preview && raw ? <Suspense fallback={<span>読み込み中…</span>}><ClipTrackSheet project={props.project} cutId={props.activeCutId} role={role} store={clock} disabled={protectedRevision} change={props.onClipProjectChange!}/></Suspense> : <SheetCanvas
             ref={sheetCanvasRef}
             {...props}
+            clipBands={!!props.project.clipDocument && bands}
+            audioPlayheadStore={preview ? clock : props.audioPlayheadStore}
+            audioPlayheadFrame={preview ? props.project.logicalSheet.frameOrigin : props.audioPlayheadFrame}
             clipProcessId={props.workMode === 'sheet' ? undefined : imageProcessId}
             showBaseProcessReference={props.workMode === 'clip'}
             onClipLayerAssign={props.workMode === 'sheet' ? undefined : props.onClipLayerAssign}
@@ -1344,10 +1388,12 @@ export function SheetPanel(props: {
             }}
             onCellClick={hit => {
               setSelectedAnnotationRegion(null)
+              if (preview && (hit.role==='action' || hit.role==='cell')) setRoleOverride(hit.role)
               props.onCellClick(hit)
             }}
             onCellSelect={hit => {
               setSelectedAnnotationRegion(null)
+              if (preview && (hit.role==='action' || hit.role==='cell')) setRoleOverride(hit.role)
               props.onCellSelect(hit)
             }}
             onRangeSelect={range => {
@@ -1393,7 +1439,7 @@ export function SheetPanel(props: {
             onDeleteTimelineLane={props.onDeleteTimelineLane}
             stackGuideInsertTool={stackGuideInsertTool}
             onStackGuideInsertToolConsumed={() => setStackGuideInsertTool(null)}
-          />
+          />}
           <SheetTouchControls
             visible={touchControlsVisible}
             timingInputVisible={touchTimingInputVisible}
@@ -1429,8 +1475,11 @@ export function SheetPanel(props: {
           onChange={rightWidth => setPaneLayout(current => ({ ...current, rightWidth }))}
         />
         <aside id="sheet-right-pane" className="sheetDock sheetDockRight" aria-label={clipWorkspace ? 'レイヤー' : uiText.assets.title} hidden={!paneLayout.right}>
-          <div className="dockBody">
+          <div className={preview ? 'dockBody clipPlaybackLayout' : 'dockBody'}>
+            {preview && paneLayout.right && <Suspense fallback={<span>読み込み中…</span>}><ClipPlaybackDock key={props.activeCutId} document={props.clipTimelineDocument!} project={props.project} role={role} setRole={setRoleOverride} store={clock}
+              raw={raw} setRaw={setRaw} bands={bands} setBands={setBands} disabled={protectedRevision} change={props.onClipProjectChange!} close={togglePreview}/></Suspense>}
             {clipWorkspace ? <ClipLayerPanel key={props.project.projectId} project={props.project} activeCutId={props.activeCutId}
+              playback={preview ? {store:clock, role} : undefined}
               activeSheetRevisionId={props.activeSheetRevisionId}
               activeProcessId={props.activeCorrectionLayerId} onProcessChange={props.setActiveCorrectionLayerId}
               onChange={props.onClipProjectChange!} onFiles={props.onClipFiles!} onSelectKey={props.onKeySelect}

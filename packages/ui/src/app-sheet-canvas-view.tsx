@@ -27,7 +27,7 @@ import { SheetRevisionReferenceLayer } from './SheetRevisionReferenceLayer'
 import { SheetProcessReferenceLayer } from './SheetProcessReferenceLayer'
 import { PaperCellCarryLayer } from './PaperCellCarryLayer'
 import { TimingContinuationLayer } from './TimingContinuationLayer'
-import { processTimingDifferences, sheetTimingRoleForEvent } from '@xsheet-remap/core'
+import { baseTimingProcessId, clipTrackExposures, processTimingDifferences, sheetTimingRoleForEvent } from '@xsheet-remap/core'
 import { isDirectAnnotationMode, resolveSheetInteractionOwner } from './sheetInteractionOwnership'
 import { TimelineLaneEditorPopover } from './TimelineLaneEditorPopover'
 import { PageAnnotationInputSurface } from './PageAnnotationInputSurface'
@@ -96,6 +96,21 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
     canPasteContextOverwrite, canPasteContextInsert, canPasteContextRepeatRange, canPasteContextRepeatToEnd, canEncloseEntries, canClearEnclosures, hasSheetContextMenuItems,
     overlayPaperTrackMenuTrack, hoverPreviewItems, hoverPreviewPosition, activeRange, soundContext, cameraContext, timelineMemoContext, viewportClassName,
   } = controller
+  const bands = useMemo(() => {
+    if (!props.clipBands) return []
+    const base = baseTimingProcessId(props.project), origin = props.project.logicalSheet.frameOrigin
+    const processes = props.project.correctionLayers.filter(p=>p.layerId!==base)
+    return (['action','cell'] as const).flatMap(role=>clipTrackExposures(props.project,props.activeCutId,role).flatMap(track=>{
+      const index = processes.findIndex(p=>p.layerId===track.slot?.correctionLayerId)
+      if(index<0 || !track.slot) return []
+      const column=track.slot.paperTrack
+      const cels=new Set(props.project.clipDocument?.nodes.filter(n=>n.parentId===track.node.id).map(n=>n.name))
+      return track.frames.flatMap((key,i)=>key.value===null || !cels.has(key.value) ? [] : [{
+        paperTrack:column,role,frameStart:key.frame+origin,frameEnd:(track.frames[i+1]?.frame ?? props.project.logicalSheet.durationFrames+props.project.logicalSheet.workRange.postRollFrames)+origin-1,
+        index,count:processes.length,name:processes[index].label,visible:track.visible
+      }])
+    }))
+  },[props.clipBands,props.project,props.activeCutId])
   const processDifferences = useMemo(() => props.clipShowProcessDifferences ? processTimingDifferences(props.project) : [], [props.clipShowProcessDifferences, props.project])
   const hoveredSoundCue = props.project.timedRangeCues.find(cue => cue.cueId === hoveredSoundCueId) ?? null
   const soundCueHoverStyle = soundCueHoverAnchor ? {
@@ -399,6 +414,13 @@ export function SheetCanvasView({ controller }: { controller: SheetCanvasControl
                       onHandlePointerDown={(event, index, kind) => handleCalibrationHandlePointerDown(event, page, pageImage.settings, index, kind)}
                     />
                   )}
+                  {showInputContent && bands.length>0 && <svg className="sheetTransientOverlay" aria-label="修正素材の露出区間" viewBox="0 0 1 1" preserveAspectRatio="none" style={{pointerEvents:'none'}}>
+                    {bands.filter(b=>b.frameStart<=page.frameEnd && b.frameEnd>=page.frameStart).flatMap((b,i)=>{
+                      const track=overlayTracks.find(t=>t.paperTrack===b.paperTrack && (t.viewPlacement?.sheetRole ?? 'action')===b.role)
+                      const flows=[...new Set(props.template.regions.filter(r=>isTimelineProjectingSheetTemplateGridRegion(r)&&r.grid.role===b.role).map(r=>r.flowGroupId??r.regionId))]
+                      const rects=track ? overlayRangeRectsForPage(props.template,props.project,track,b.frameStart,b.frameEnd,page) : flows.flatMap(flowGroupId=>rangeRectsForPage(props.template,{...b,paperTracks:[b.paperTrack],columnId:b.paperTrack,flowGroupId},page,{paperTracks:templateTrackNames,timelineLanes,durationFrames:page.frameEnd-page.frameStart+1,frameOrigin:isContinuousCanvas?page.frameStart:props.template.defaults.frameOrigin,layoutOverrides:props.project.sheetView.layoutOverrides}))
+                      return rects.map((r,j)=>r && <rect key={i+'-'+j} data-process={b.name} x={r.x+r.w*(.78+.20*b.index/b.count)} y={r.y} width={r.w*.20/b.count} height={r.h} fill={'hsl('+((b.index*131+169)%360)+' 55% 40%)'} opacity={b.visible ? 0.85 : 0.35}/>)
+                    })}</svg>}
                   {showInputContent && processDifferences.length > 0 && <svg className="sheetTransientOverlay" data-testid="process-difference-overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true" style={{ pointerEvents: 'none' }}>
                     {processDifferences.filter(item => item.frameEnd >= page.frameStart && item.frameStart <= page.frameEnd).flatMap(item => {
                       const track = overlayTracks.find(track => track.paperTrack === item.paperTrack)

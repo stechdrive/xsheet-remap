@@ -1,3 +1,4 @@
+import { handleTimelineFrame } from './timeline-frame.worker'
 import initSqlJs from 'sql.js'
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import { createClipLayerPreviewReader } from './preview'
@@ -10,6 +11,11 @@ const scope = globalThis as unknown as {
 let reader: ReturnType<typeof createClipLayerPreviewReader> | undefined
 let queue = Promise.resolve()
 scope.onmessage = event => {
+  if ('type' in event.data) {
+    if (event.data.type === 'probe') scope.postMessage({supported:typeof OffscreenCanvas==='function' && !!new OffscreenCanvas(1,1).getContext('2d')})
+    else void handleTimelineFrame(event)
+    return
+  }
   const { id, source, layerId } = event.data
   queue = queue.then(async () => {
     try {

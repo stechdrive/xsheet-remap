@@ -4,6 +4,7 @@ import type { ClipRegistrationPlan } from '@xsheet-remap/core'
 import { flattenLayers } from './session'
 import { nativeAudio, nativeId, namespace } from './celcodec-plan'
 import { check } from './binary'
+import { splitCelEdits } from './split-cel-edits'
 import { appendTrackLabelEdits } from './track-labels'
 import type { ClipWriteOptions } from './writer'
 
@@ -62,6 +63,10 @@ export async function documentEdits(session: DocumentSession, options: ClipWrite
     if (node.locked !== undefined && original?.stored.type !== 1584 && node.locked !== (original?.locked ?? false)) attributes.locked = node.locked
     if (node.expanded !== undefined && node.expanded !== (original?.expanded ?? true)) attributes.expanded = node.expanded
     if (node.labelColor !== undefined && node.labelColor !== original?.labelColor) attributes.labelColor = node.labelColor
+    if (original && node.writeAnimationEnabled !== undefined && node.writeAnimationEnabled !== node.savedAnimationEnabled) {
+      if (node.animationControl === 'camera') edits.push({ type: 'setCameraDisplay', layerId: id, mode: node.writeAnimationEnabled ? 'apply' : 'ignore' })
+      else if (node.animationControl === 'layer') edits.push({ type: 'setLayerKeyframesEnabled', layerId: id, enabled: node.writeAnimationEnabled })
+    }
     if (Object.keys(attributes).length) edits.push({ type: 'setLayerAttributes', layerId: id, attributes })
     done.add(node.id)
   }
@@ -104,7 +109,9 @@ export async function documentEdits(session: DocumentSession, options: ClipWrite
           && imported.frames.length === keys.length && keys.every((key, i) => key.frame === imported.frames[i].frame && key.value === imported.frames[i].value)
         if (!sameTiming) {
           const needsBlank = !track && (!keys.length || keys[0].frame > 0)
-          edits.push({ type: 'setCelKeys', timelineId: id, layerId, keys: needsBlank ? [{ frame: 0, value: null }, ...keys] : keys })
+          const clips = track && existing && session.readKeyframes(track.id, track.primary ? 'primary' : 'secondary').clips
+          if (clips && clips.length > 1) edits.push(...splitCelEdits(id, layerId, clips, imported?.frames ?? [], keys))
+          else edits.push({ type: 'setCelKeys', timelineId: id, layerId, keys: needsBlank ? [{ frame: 0, value: null }, ...keys] : keys })
         }
         appendTrackLabelEdits(edits, id, layerId, existing?.startFrame ?? 0, track, target.labels ?? [], managedFrames)
       } else if ((!existing || newAnimations.includes(node)) && !existing?.tracks.some(track => track.layerId === layerId))

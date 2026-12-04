@@ -14,6 +14,10 @@ export interface ClipLayerNode {
   visible: boolean
   opacity: number
   blendMode: number
+  animationControl?: 'camera' | 'layer'
+  savedAnimationEnabled?: boolean
+  writeAnimationEnabled?: boolean
+  previewPolicy?: 'document' | 'apply' | 'playback' | 'ignore'
   sourceLayerId?: number
   assetId?: string
   imageDataUrl?: string
@@ -34,6 +38,7 @@ export interface ClipDocumentState {
   canvas: ClipCanvasSettings
   source?: { fileName: string; fileHash: string; dataUrl: string }
   sourceTimelines?: ClipImportTimeline[]
+  importRole?: SheetTimingRole
   timelineIds?: Record<string, string>
   baselineTracks?: Record<string, string>
   /** Explicitly deleted animation folders retain their paper notation but no longer export a track. */
@@ -44,11 +49,15 @@ export const DEFAULT_CLIP_CANVAS: ClipCanvasSettings = { width: 1754, height: 12
 
 export function validateClipDocument(value: ClipDocumentState): ClipDocumentState {
   if (value.version !== 1 || !Array.isArray(value.nodes) || value.nodes.length > 100_000 || !Array.isArray(value.targets)) throw new Error('CLIPレイヤー構造が不正です。')
+  if (value.importRole !== undefined && !['action','cell'].includes(value.importRole)) throw new Error('CLIPの読み込み先が不正です。')
   const nodes = new Map(value.nodes.map(node => [node.id, node]))
   if (nodes.size !== value.nodes.length) throw new Error('CLIPレイヤーIDが重複しています。')
   for (const node of value.nodes) {
     if (!node.id || typeof node.name !== 'string' || !['folder', 'animation', 'raster', 'audio', 'video', 'other'].includes(node.kind)
       || typeof node.visible !== 'boolean' || !Number.isFinite(node.opacity) || node.opacity < 0 || node.opacity > 1 || !Number.isInteger(node.blendMode)) throw new Error('CLIPレイヤー属性が不正です。')
+    if (node.previewPolicy !== undefined && !['document','apply','ignore','playback'].includes(node.previewPolicy)
+      || node.animationControl !== undefined && !['camera','layer'].includes(node.animationControl)
+      || node.writeAnimationEnabled !== undefined && typeof node.writeAnimationEnabled !== 'boolean') throw new Error('CLIPの再生設定が不正です。')
     if (node.labelColor !== undefined && !/^#[0-9a-f]{6}$/i.test(node.labelColor)) throw new Error('レイヤーのラベルカラーが不正です。')
     if (node.expanded !== undefined && typeof node.expanded !== 'boolean') throw new Error('レイヤーの開閉状態が不正です。')
     const seen = new Set([node.id]); let parentId = node.parentId

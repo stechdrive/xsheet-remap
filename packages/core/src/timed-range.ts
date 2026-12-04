@@ -244,6 +244,7 @@ function normalizeCue(project: CutProject, cue: TimedRangeCue): TimedRangeCue {
   const frameEnd = clamp(requestedEnd, frameStart, displayEnd)
   return {
     cueId: cue.cueId,
+    ...(cue.clipMotionSource ? { clipMotionSource: cue.clipMotionSource } : {}),
     role: cue.role,
     laneId: cue.laneId,
     frameStart,

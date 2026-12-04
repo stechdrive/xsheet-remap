@@ -7,7 +7,7 @@ import { useModalDialogKeyboardBoundary } from './useModalDialogKeyboardBoundary
 import { TooltipTarget } from './Tooltip'
 import { ClipImportLayerTree } from './ClipImportLayerTree'
 
-export function ClipImportDialog({ file, onClose, onImport }: { file: File; document: CutGroupProjectDocument; onClose: () => void; onImport: (document: CutGroupProjectDocument) => void }) {
+export function ClipImportDialog({ file, document: existingDocument, onClose, onImport }: { file: File; document: CutGroupProjectDocument; onClose: () => void; onImport: (document: CutGroupProjectDocument) => void }) {
   const project = useMemo(() => activeCutProjectFromDocument(createDefaultProjectDocument()), [])
   const [sourceDataUrl, setSourceDataUrl] = useState('')
   const [data, setData] = useState<ClipImportData | null>(null)
@@ -42,6 +42,23 @@ export function ClipImportDialog({ file, onClose, onImport }: { file: File; docu
   const timeline = data?.timelines.find(item => item.id === timelineId)
   const folders = useMemo(() => data ? clipImportFolders(data.nodes) : [], [data])
   const columns = useMemo<ClipImportColumn[]>(() => data ? suggestClipProcessColumns(data, selected).map(column => ({ ...column, name: names[column.layerId] ?? column.name, process: processes[column.layerId] ?? column.process })) : [], [data, selected, names, processes])
+  const suggestions = useMemo(() => {
+    if (!data) return []
+    const prior = activeCutProjectFromDocument(existingDocument), dictionary = prior.clipDocument
+    return columns.flatMap(column => {
+      const folder = folders.find(f => f.id === column.layerId)!
+      const candidates = dictionary?.targets.filter(t => {
+        const path: string[] = []
+        let node = dictionary.nodes.find(n=>n.id===t.folderId)
+        while(node){path.unshift(node.name);const parent=node.parentId;node=dictionary.nodes.find(n=>n.id===parent)}
+        return JSON.stringify(path) === JSON.stringify(folder.path)
+      }) ?? []
+      const slot = candidates.length === 1 && prior.cspTrackSlots.find(s=>s.slotId===candidates[0].slotId)
+      const process = slot ? prior.correctionLayers.find(p=>p.layerId===slot.correctionLayerId) :
+        prior.correctionLayers.find(p=>p.label===folder.path.at(-2))
+      return process ? [{layerId:folder.id, process:process.label, name:slot ? slot.paperTrack : column.name}] : []
+    })
+  },[existingDocument,data,columns,folders])
   const processNames = [...new Set(columns.map(clipProcessName))]
   // Only the initial read consults visibility. User edits and disclosure never re-rank it.
   const selectedBase = processNames.includes(baseProcess) ? baseProcess : processNames[0] ?? ''
@@ -72,6 +89,7 @@ export function ClipImportDialog({ file, onClose, onImport }: { file: File; docu
               {timelineIds.length > 1 && <p>各タイムラインを兼用カットとして読み込み、セルを共有します。</p>}
             </>}
             {data && <>
+              {suggestions.length>0 && <button onClick={()=>{setNames(current=>({...current,...Object.fromEntries(suggestions.map(s=>[s.layerId,s.name]))}));setProcesses(current=>({...current,...Object.fromEntries(suggestions.map(s=>[s.layerId,s.process]))}))}}>登録済みの工程・列を適用（{suggestions.length}列）</button>}
               <fieldset className="clipImportFocused"><legend>選択したレイヤーの読み込み設定</legend>
                 {focusedNode ? <>
                   <p className="clipImportNodePath">{focusedNode.path.join(' / ')}</p>

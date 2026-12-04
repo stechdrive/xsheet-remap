@@ -129,6 +129,8 @@ export interface TimingKey {
 }
 
 export interface TimelineEvent {
+  /** Explicit synchronization with an event of the base process in this sheet revision. */
+  followBaseEventId?: string
   eventId: Id
   paperTrack: PaperTrackName
   sheetRole?: SheetTimingRole
@@ -152,6 +154,9 @@ export interface TimingReferenceMark {
 }
 
 export interface LogicalSheet {
+  /** Direct changes to native animation tracks without paper-column correspondence. */
+  rawClipFrames?: Record<string, ExportTrackFrame[]>
+  directClipKeys?: Record<string, (ExportTrackFrame & { remove?: true })[]>
   /** Stable process used by the sheet editor and sheet exports, independent of the working process. */
   baseProcessId?: Id
   fps: number
@@ -566,6 +571,7 @@ export interface CameraInstruction {
 }
 
 export interface TimedRangeCue {
+  clipMotionSource?: string
   cueId: Id
   role: TimedRangeRole
   frameStart: FrameIndex

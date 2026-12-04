@@ -17,14 +17,14 @@ const outputRoot = path.join(repoRoot, 'apps', 'web', 'dist-pages')
 const MAX_FILES = 1000
 // Silero VADはモデルとWASMを初回音声解析時にだけ取得する。
 // CanvasKit adds one 7 MiB runtime; keep it content-revisioned alongside VAD.
-// Complete in-app license notices add a 1,066,646-byte lazy chunk. The measured
-// candidate is 59,258,719 bytes; allow 1 MiB more total without expanding the
-// initial app precache, individual-runtime or WASM budgets.
-const MAX_TOTAL_BYTES = 57 * 1024 * 1024
+// Composite playback shares the CLIP worker. The timeline dock and track sheet
+// load on demand. WebKit's DOM Canvas fallback adds a 295 kB lazy renderer.
+// The inspected cross-browser candidate occupies 60.13 MB (decimal).
+const MAX_TOTAL_BYTES = 57 * 1024 * 1024 + 384 * 1024
 const MAX_SINGLE_FILE_BYTES = 20 * 1024 * 1024
-// CLIP image import/export and its offline controls bring the inspected app
-// precache to 4,654,934 bytes. The TGA decoder shares the lazy CLIP worker.
-const MAX_APP_PRECACHE_BYTES = 4 * 1024 * 1024 + 452 * 1024
+// The integrated process and layer controls bring first-load assets to about
+// 4.70 MB. Keep the timeline renderer and its WASM outside this cache.
+const MAX_APP_PRECACHE_BYTES = 4 * 1024 * 1024 + 500 * 1024
 const MAX_RUNTIME_WASM_BYTES = 25 * 1024 * 1024
 const MAX_RUNTIME_WASM_FILES = 3
 const allowedExtensions = new Set([

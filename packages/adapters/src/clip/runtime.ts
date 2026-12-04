@@ -17,6 +17,35 @@ function request<T>(message: object, progress?: (message: string) => void, signa
     worker.postMessage(message)
   })
 }
+export async function createTimelineFrameWorker(signal: AbortSignal) {
+  const worker = new Worker(new URL('./clip-preview.worker.ts', import.meta.url), { type: 'module' })
+  let close = () => worker.terminate()
+  const dispose = () => { close(); signal.removeEventListener('abort', dispose) }
+  signal.addEventListener('abort', dispose, { once: true })
+  try {
+    const supported = await new Promise<boolean>((resolve, reject) => {
+      const abort = () => reject(new DOMException('キャンセルしました。','AbortError'))
+      if (signal.aborted) { abort(); return }
+      signal.addEventListener('abort', abort, {once:true})
+      worker.onmessage = event => { signal.removeEventListener('abort',abort); resolve(event.data.supported) }
+      worker.onerror = event => { signal.removeEventListener('abort',abort); reject(new Error(event.message)) }
+      worker.postMessage({type:'probe'})
+    })
+    if (supported) return worker
+    worker.terminate()
+    const { timelineFrameSession } = await import('./timeline-frame-session')
+    signal.throwIfAborted()
+    const channel = new MessageChannel()
+    const session = timelineFrameSession((width,height) => {
+      const surface = document.createElement('canvas')
+      surface.width=width; surface.height=height
+      return surface
+    }, (value,transfer=[])=>channel.port2.postMessage(value,transfer))
+    close = () => { session.dispose(); channel.port1.close(); channel.port2.close() }
+    channel.port2.onmessage = event => { void session.handle(event.data) }
+    return channel.port1
+  } catch (error) { dispose(); throw error }
+}
 export function inspectClipFile(bytes: Uint8Array, signal?: AbortSignal): Promise<ClipCanvasSettings> { return request({ type: 'inspect', bytes }, undefined, signal) }
 export function convertTgaToPng(bytes: Uint8Array): Promise<Uint8Array> { return request({ type: 'tga', bytes, output: 'png' }) }
 export function readTgaPixels(bytes: Uint8Array, maxPixels: number, signal: AbortSignal): Promise<Pixels> { return request({ type: 'tga', bytes, output: 'pixels', maxPixels }, undefined, signal) }

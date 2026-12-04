@@ -477,6 +477,7 @@ export function AppShellView({ controller }: { controller: AppController }) {
             onAssetAssign={handleAssignAsset}
             onRegisteredCellAssign={handleAssignRegisteredCell}
             onClipLayerAssign={handleAssignClipLayer}
+            clipTimelineDocument={projectDocumentSnapshot.clipDocument ? projectDocumentSnapshot : undefined}
             onClipProjectChange={next => runProjectCommand(() => next)}
             onClipCorrespondence={() => setClipCorrespondenceOpen(true)}
             onClipFiles={(files, parentId, beforeId) => void handleClipImageFiles(files, parentId, null, beforeId)}

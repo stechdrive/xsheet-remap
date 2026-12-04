@@ -5,7 +5,7 @@ import { compareTimelineEvents } from './project-shared'
 import { clampCameraOverlapPivotAnchorFrame, replaceTimedRangeCues, resolveCameraInstructionPoints, resolveCameraInstructionSegments } from './timed-range'
 import { deleteTimelineMemoAnchors, insertTimelineMemoAnchors } from './timeline-memo'
 import { replaceTimelineMemos, timelineMemos } from './sheet-memo'
-import type { CameraInstruction, CutProject, TimedRangeCue } from './types'
+import type { CameraInstruction, CutProject, ExportTrackFrame, TimedRangeCue } from './types'
 
 export type CutTimelineFrameEdit =
   | { kind: 'insert'; atFrame: number; frameCount: number }
@@ -22,11 +22,20 @@ export function applyCutTimelineFrameEdit(project: CutProject, edit: CutTimeline
     : deleteCutTimelineFrames(project, edit.frameStart, edit.frameCount)
 }
 
+function mapNativeFrames<T extends ExportTrackFrame>(tracks: Record<string, T[]> | undefined, transform: (frame: number) => number | null) {
+  if (!tracks) return undefined
+  return Object.fromEntries(Object.entries(tracks).map(([key, frames]) => [key, frames.flatMap(item => {
+    const frame = transform(item.frame)
+    return frame === null ? [] : [{ ...item, frame }]
+  })]))
+}
+
 function insertCutTimelineFrames(project: CutProject, requestedFrame: number, requestedCount: number): CutProject {
   const frameCount = normalizeFrameCount(requestedCount)
   const officialStart = Math.round(project.logicalSheet.frameOrigin)
   const officialEnd = logicalSheetOfficialFrameEnd(project.logicalSheet)
   const atFrame = clamp(Math.round(requestedFrame), officialStart, officialEnd + 1)
+  const shift = (frame: number) => frame + officialStart >= atFrame ? frame + frameCount : frame
   const events = project.logicalSheet.events
     .map(event => event.frame >= atFrame ? { ...event, frame: event.frame + frameCount } : event)
     .sort(compareTimelineEvents)
@@ -37,6 +46,8 @@ function insertCutTimelineFrames(project: CutProject, requestedFrame: number, re
       ...project.logicalSheet,
       durationFrames: Math.max(1, Math.round(project.logicalSheet.durationFrames) + frameCount),
       events,
+      rawClipFrames: mapNativeFrames(project.logicalSheet.rawClipFrames, shift),
+      directClipKeys: mapNativeFrames(project.logicalSheet.directClipKeys, shift),
       referenceMarks: mapTimingReferenceFrames(project.logicalSheet.referenceMarks, mark => mark.frame >= atFrame ? mark.frame + frameCount : mark.frame),
       processTimings: mapInactiveProcessTimings(project.logicalSheet, timing => ({ events: timing.events.map(event => event.frame >= atFrame ? { ...event, frame: event.frame + frameCount } : event), referenceMarks: mapTimingReferenceFrames(timing.referenceMarks, mark => mark.frame >= atFrame ? mark.frame + frameCount : mark.frame) })),
     },
@@ -51,6 +62,7 @@ function deleteCutTimelineFrames(project: CutProject, requestedStart: number, re
   if (frameStart > officialEnd) return project
   const frameEnd = Math.min(officialEnd, frameStart + normalizeFrameCount(requestedCount) - 1)
   const frameCount = frameEnd - frameStart + 1
+  const shift = (frame: number) => frame + officialStart < frameStart ? frame : frame + officialStart <= frameEnd ? null : frame - frameCount
   const events = project.logicalSheet.events
     .flatMap(event => {
       if (event.frame < frameStart) return [event]
@@ -68,6 +80,8 @@ function deleteCutTimelineFrames(project: CutProject, requestedStart: number, re
       ...project.logicalSheet,
       durationFrames: Math.max(1, Math.round(project.logicalSheet.durationFrames) - frameCount),
       events,
+      rawClipFrames: mapNativeFrames(project.logicalSheet.rawClipFrames, shift),
+      directClipKeys: mapNativeFrames(project.logicalSheet.directClipKeys, shift),
       referenceMarks: mapTimingReferenceFrames(project.logicalSheet.referenceMarks, mark => mark.frame < frameStart ? mark.frame : mark.frame <= frameEnd ? null : mark.frame - frameCount),
       processTimings: mapInactiveProcessTimings(project.logicalSheet, timing => ({ events: timing.events.flatMap(event => event.frame < frameStart ? [event] : event.frame <= frameEnd ? [] : [{ ...event, frame: event.frame - frameCount }]), referenceMarks: mapTimingReferenceFrames(timing.referenceMarks, mark => mark.frame < frameStart ? mark.frame : mark.frame <= frameEnd ? null : mark.frame - frameCount) })),
     },

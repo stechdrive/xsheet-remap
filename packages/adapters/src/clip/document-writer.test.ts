@@ -118,6 +118,30 @@ describe('editable CLIP document preservation', () => {
     } finally { before.dispose(); after.dispose() }
   })
 
+  it('changes a key in the second native clip and retains the first interval and its cel keys', async () => {
+    const { original, folder, data } = await setup()
+    const timelineId = data.timelines[0].id, source = openClipSession(SQL,original.bytes)
+    const track = source.document.timelines[0].tracks.find(t=>t.layerId===folder.id)!
+    const plan = await source.planEdits([{type:'splitTrackClip',trackId:track.id,clipIndex:0,frame:9}])
+    expect(plan.allowed).toBe(true)
+    const bytes=(await source.save(plan)).bytes
+    source.dispose()
+    const parsed=await readClip(SQL,bytes,'split.clip')
+    const doc=openClipDocument(parsed,clipSourceDataUrl(bytes),{timelineIds:[timelineId],role:'action',columns:[{layerId:folder.id,name:'A'}]})
+    const { setTrackExposure }=await import('@xsheet-remap/core')
+    const value=parsed.timelines[0].tracks.find(t=>t.layerId===folder.id)!.frames.find(k=>k.value!==null)!.value
+    const edited=await save(change(doc,p=>setTrackExposure(p,doc.activeCutId,folder.id,'action',15,value)))
+    const before=openClipSession(SQL,bytes),after=openClipSession(SQL,edited.bytes)
+    try {
+      for(const mixer of ['primary','secondary'] as const) {
+        const a=before.readKeyframes(track.id,mixer).clips,b=after.readKeyframes(track.id,mixer).clips
+        expect(b[0]).toEqual(a[0])
+        expect(b.map(c=>[c.startFrame,c.endFrame])).toEqual(a.map(c=>[c.startFrame,c.endFrame]))
+      }
+      expect(after.readCelTrack(track.id)).toContainEqual({frame:15,value})
+    } finally { before.dispose();after.dispose() }
+  })
+
   it('round trips a marker-only first frame and preserves ticks an older project never imported', async () => {
     const plan: ClipRegistrationPlan = { ...legacy, timelines: [{ ...legacy.timelines[0],
       tracks: [{ folderId: 'A', frames: [], labels: [{ frame: 0, kind: 'inbetween' }, { frame: 4, kind: 'reverse' }] }] }] }
@@ -216,7 +240,9 @@ describe('editable CLIP document preservation', () => {
     const result = await save(change(reopened, project => moveClipLayer(project, book.id, folder.id)))
     const after = await readClip(SQL, result.bytes, 'moved.clip')
     expect(after.layers!.find(layer => layer.id === book.id)?.parentId).toBe(folder.id)
-    expect(after.timelines).toEqual(data.timelines)
+    // Moving the static layer into a cel detaches its own property track.
+    expect(after.timelines).toEqual(data.timelines.map(time => ({ ...time,
+      motionTracks: time.motionTracks?.filter(track => track.layerId !== book.id) })))
     const before = new ClipContainer(SQL, old.bytes), saved = new ClipContainer(SQL, result.bytes)
     try { expect(readLayerPixels(saved, saved.row('Layer', book.sourceLayerId!))).toEqual(readLayerPixels(before, before.row('Layer', book.sourceLayerId!))) }
     finally { before.close(); saved.close() }

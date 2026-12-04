@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { addClipLayers, allProcessEvents, clipCelRoot, clipEffectiveCel, clipNodePath, createClipNode, deleteClipLayer, moveClipLayer, setClipTarget, sortClipCelsByName, unsetClipTarget, updateClipLayer, type ClipLayerNode, type CutProject, type SheetHit } from '@xsheet-remap/core'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { AudioPlayheadStore } from './audioPlayheadStore'
+import { heldClipKey, clipTrackExposures, type SheetTimingRole, addClipLayers, allProcessEvents, clipCelRoot, clipEffectiveCel, clipNodePath, createClipNode, deleteClipLayer, moveClipLayer, setClipTarget, sortClipCelsByName, unsetClipTarget, updateClipLayer, type ClipLayerNode, type CutProject, type SheetHit } from '@xsheet-remap/core'
 import { isTauriHost } from '@xsheet-remap/adapters'
 import { collectAssetFilesFromDrop } from './assetFiles'
 import { createStackGuideLabel } from '@xsheet-remap/core'
@@ -23,6 +24,7 @@ export interface ClipLayerPanelProps {
   project: CutProject
   activeCutId: string
   activeSheetRevisionId?: string
+  playback?: { store: AudioPlayheadStore; role: SheetTimingRole }
   activeProcessId: string
   onProcessChange: (id: string) => void
   onChange: (project: CutProject) => void
@@ -38,11 +40,12 @@ export interface ClipLayerPanelProps {
   onAddGuide: (kind: 'background' | 'book' | 'memo') => void
 }
 
+const noClock = () => () => {}
 export function ClipLayerPanel(props: ClipLayerPanelProps) {
   const { project } = props, document = project.clipDocument!
   const latestProject = useRef(project)
   useEffect(() => { latestProject.current = project }, [project])
-  const [selectedId, setSelectedId] = useState<string | null>(null), [notice, setNotice] = useState('')
+  const [manualId, setManualId] = useState<string | null>(null), [notice, setNotice] = useState('')
   const [processSettingsOpen, setProcessSettingsOpen] = useState(false)
   const [dropState, setDropState] = useState<{ project: CutProject; target: ClipLayerDropTarget & { valid: boolean } } | null>(null)
   const dropTarget = dropState?.project === project ? dropState.target : null
@@ -61,6 +64,32 @@ export function ClipLayerPanel(props: ClipLayerPanelProps) {
   const [dragActive, setDragActive] = useState(false)
   const [nativeDragActive, setNativeDragActive] = useState(false)
   useEffect(() => subscribeNativeFileDragPreview(feedback => setNativeDragActive(feedback !== null)), [])
+  const [policyMenu,setPolicyMenu] = useState<string | null>(null)
+  const playbackRole = props.playback?.role
+  const tracks = useMemo(() => playbackRole ? clipTrackExposures(project,props.activeCutId,playbackRole) : [], [project,props.activeCutId,playbackRole])
+  const celByAddress = useMemo(() => new Map(document.nodes.map(node => [JSON.stringify([node.parentId,node.name]), node])), [document.nodes])
+  const activeIds = useSyncExternalStore(props.playback?.store.subscribe ?? noClock, () => {
+    if (!props.playback) return '[]'
+    const frame = props.playback.store.getSnapshot().frame-project.logicalSheet.frameOrigin
+    return JSON.stringify(tracks.flatMap(t=>{
+      const value=heldClipKey(t.frames,frame)?.value
+      const cel=value!=null && celByAddress.get(JSON.stringify([t.node.id,value]))
+      return cel?[cel.id]:[]
+    }))
+  })
+  const exposed = useMemo(()=>new Set<string>(JSON.parse(activeIds)),[activeIds])
+  const [manualHit, setManualHit] = useState<SheetHit | null>()
+  const hit = props.selectedHit
+  const contextualTrack = playbackRole && hit?.paperTrack ? tracks.find(t => t.slot?.paperTrack === hit.paperTrack && t.slot?.correctionLayerId === props.activeProcessId) : undefined
+  const contextualValue = hit && heldClipKey(contextualTrack?.frames, hit.frame-project.logicalSheet.frameOrigin)?.value
+  const contextual = contextualTrack && contextualValue != null ? clipEffectiveCel(document,contextualTrack.node.id,contextualValue) : undefined
+  const selectedId = manualHit === hit ? manualId : contextual?.id ?? manualId
+  function setSelectedId(id: string) { setManualHit(hit); setManualId(id) }
+  const reveal = new Set<string>()
+  if (selectedId) {
+    let parent = document.nodes.find(node => node.id === selectedId)?.parentId
+    while (parent) { reveal.add(parent); parent = document.nodes.find(n=>n.id===parent)?.parentId ?? null }
+  }
   const selected = document.nodes.find(node => node.id === selectedId)
   const parentId = selected && ['folder', 'animation'].includes(selected.kind) ? selected.id : selected?.parentId ?? null
   const selectedSlot = project.cspTrackSlots.find(slot => slot.paperTrack === paperTrack && slot.correctionLayerId === mappingProcessId)
@@ -157,9 +186,10 @@ export function ClipLayerPanel(props: ClipLayerPanelProps) {
       const thumbnail = node.imageDataUrl ?? project.assets.find(asset => asset.assetId === node.assetId)?.thumbnailUrl
       const drop = dropTarget?.id === node.id ? dropTarget : null
       const dropClass = drop ? `clipDrop${drop.placement === 'before' ? 'Before' : drop.placement === 'after' ? 'After' : 'Into'} ${drop.valid ? '' : 'clipDropInvalid'}` : ''
-      return <ClipLayerTreeItem key={node.id} node={node} depth={depth} selected={node.id === selectedId} expanded={!collapsed.has(node.id)} className={dropClass} path={clipNodePath(document, node.id)}
+      return <ClipLayerTreeItem key={node.id} node={node} depth={depth} selected={node.id === selectedId} expanded={(!collapsed.has(node.id) || reveal.has(node.id))} className={dropClass} path={clipNodePath(document, node.id)}
         onToggle={() => setCollapsed(current => { const next = new Set(current); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next })}
         rowProps={{
+          onContextMenu: event => { if (node.animationControl) {event.preventDefault(); select(node); setPolicyMenu(node.id)} },
           onClickCapture: event => { if (dragged.current) { event.preventDefault(); event.stopPropagation(); dragged.current = false } },
           onClick: () => { select(node); panel.current?.focus({ preventScroll: true }) },
           onPointerDown: event => {
@@ -173,9 +203,9 @@ export function ClipLayerPanel(props: ClipLayerPanelProps) {
         }}
         leading={<TooltipTarget label={node.visible ? 'レイヤーを非表示' : 'レイヤーを表示'}>{tooltip => <button {...tooltip} className="clipLayerEye" type="button" role="checkbox" aria-label={`${node.name}の表示`} aria-checked={node.visible} disabled={props.disabled || node.locked} onClick={event => { event.stopPropagation(); apply(() => updateClipLayer(project, node.id, { visible: !node.visible })) }}><span className={node.visible ? '' : 'clipEyeHidden'}><ClipLayerIcon kind="eye" /></span></button>}</TooltipTarget>}
         thumbnail={thumbnail} thumbnailLabel={node.kind === 'audio' ? `${node.name}の音声操作` : `${node.name}をクイックルック`} onThumbnail={() => { select(node); setPreviewOpen(node.kind !== 'audio') }}
-        badges={<>{project.stackGuideLabels.some(label => label.clipLayerId === node.id) && <TooltipTarget label="シート上の表示フラグに対応">{tooltip => <small {...tooltip}>旗</small>}</TooltipTarget>}{ambiguous ? <TooltipTarget label="同名の下段セルがタイムラインで採用されます">{tooltip => <small {...tooltip}>同名</small>}</TooltipTarget> : cel?.id === node.id && <TooltipTarget label={isUsed ? '現在のタイムラインで使用中' : '現在のタイムラインで未使用'}>{tooltip => <small {...tooltip}>{isUsed ? '使用中' : '未使用'}</small>}</TooltipTarget>}</>}
+        badges={<>{exposed.has(node.id) && <small>露出中</small>}{project.stackGuideLabels.some(label => label.clipLayerId === node.id) && <TooltipTarget label="シート上の表示フラグに対応">{tooltip => <small {...tooltip}>旗</small>}</TooltipTarget>}{ambiguous ? <TooltipTarget label="同名の下段セルがタイムラインで採用されます">{tooltip => <small {...tooltip}>同名</small>}</TooltipTarget> : cel?.id === node.id && <TooltipTarget label={isUsed ? '現在のタイムラインで使用中' : '現在のタイムラインで未使用'}>{tooltip => <small {...tooltip}>{isUsed ? '使用中' : '未使用'}</small>}</TooltipTarget>}</>}
         name={renamingId === node.id ? <input aria-label="レイヤー名" autoFocus defaultValue={node.name} onFocus={event => event.target.select()} onClick={event => event.stopPropagation()} onBlur={event => { if (event.target.value !== node.name) apply(() => updateClipLayer(project, node.id, { name: event.target.value })); setRenamingId(null) }} onKeyDown={event => { if (event.nativeEvent.isComposing) return; if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.value = node.name; setRenamingId(null) } }} /> : <TooltipTarget label={`${clipNodePath(document, node.id)} · ${clipLayerKindLabel[node.kind]}`}>{tooltip => <span {...tooltip} className="clipLayerName" onDoubleClick={event => { event.stopPropagation(); if (!props.disabled && !node.locked) setRenamingId(node.id) }}>{node.name}</span>}</TooltipTarget>}>
-        {isFolder && !collapsed.has(node.id) && renderNodes(node.id, depth + 1)}
+        {isFolder && (!collapsed.has(node.id) || reveal.has(node.id)) && renderNodes(node.id, depth + 1)}
       </ClipLayerTreeItem>
     })
   }
@@ -222,6 +252,27 @@ export function ClipLayerPanel(props: ClipLayerPanelProps) {
           <button type="button" onClick={() => apply(() => sortClipCelsByName(project, sortFolder.id, 'descending'))}>上から降順（10→2→1）</button>
         </fieldset>}
       </fieldset></details>}</header>
+    {props.playback && hit?.paperTrack && <div className="clipTimelineControls" aria-label="このコマの工程別素材">
+      {tracks.filter(t => t.slot?.paperTrack === hit.paperTrack).map(track => {
+        const value = heldClipKey(track.frames,hit.frame-project.logicalSheet.frameOrigin)?.value
+        const node = value != null && celByAddress.get(JSON.stringify([track.node.id,value]))
+        if (!node) return null
+        const label = project.correctionLayers.find(p => p.layerId === track.slot?.correctionLayerId)?.label
+        return <button key={track.node.id} title={clipNodePath(document,node.id)} aria-pressed={selectedId===node.id} onClick={()=>select(node)}>{label} {node.name}{track.visible?'':'（非表示）'}</button>
+      })}
+    </div>}
+    {selected && policyMenu===selected.id && <fieldset className="clipAnimationPolicy" disabled={props.disabled}><legend>{selected.name} {selected.animationControl==='camera'?'2Dカメラ':'キーフレーム'}</legend>
+      <label>プレビュー<select aria-label="プレビューの適用方法" value={selected.previewPolicy??'document'} onChange={e=>apply(()=>({...project,clipDocument:{...document,nodes:document.nodes.map(n=>n.id===selected.id?{...n,previewPolicy:e.target.value as ClipLayerNode['previewPolicy']}:n)}}))}>
+        <option value="document">CLIPの設定に従う</option><option value="apply">常に適用</option><option value="playback">再生時だけ適用</option><option value="ignore">適用しない</option></select></label>
+      <label>CLIPに保存する表示設定<select aria-label="CLIPに保存する表示設定" value={selected.writeAnimationEnabled===undefined?'source':String(selected.writeAnimationEnabled)} onChange={e=>apply(()=>({...project,clipDocument:{...document,nodes:document.nodes.map(n=>n.id===selected.id?{...n,writeAnimationEnabled:e.target.value==='source'?undefined:e.target.value==='true'}:n)}}))}><option value="source">読込時（{selected.savedAnimationEnabled==null?'未設定':selected.savedAnimationEnabled?'適用':'非適用'}）</option><option value="true">適用</option><option value="false">非適用</option></select></label>
+      <button onClick={()=>setPolicyMenu(null)}>閉じる</button></fieldset>}
+    {selectedCel && props.playback && <div className="clipTimelineControls">{[-1,1].map(direction=><button key={direction} onClick={()=>{
+      const target=tracks.find(t=>t.node.id===selectedCel.parentId)
+      const uses=target?.frames.filter(k=>k.value===selectedCel.name).map(k=>k.frame+project.logicalSheet.frameOrigin)??[]
+      const current=props.playback!.store.getSnapshot().frame
+      const frame=direction<0?uses.filter(f=>f<current).at(-1):uses.find(f=>f>current)
+      if(frame!==undefined)props.playback!.store.publish({cutId:props.activeCutId,frame});else setNotice('この方向に使用箇所はありません。')
+    }}>{direction<0?'前の使用箇所':'次の使用箇所'}</button>)}</div>}
     <ClipLayerAppearance key={`${selected?.id}:${selected?.opacity}`} node={selected} disabled={props.disabled} onChange={updates => { if (selected) apply(() => updateClipLayer(project, selected.id, updates)) }} />
     <div className="clipLayerCommandBar" role="toolbar" aria-label="レイヤー操作">
       <TooltipTarget label="新規ラスターレイヤー">{tooltip => <button {...tooltip} type="button" aria-label="新規ラスターレイヤー" disabled={newLayersDisabled} onClick={() => add('raster')}><ClipLayerIcon kind="raster" add /></button>}</TooltipTarget>

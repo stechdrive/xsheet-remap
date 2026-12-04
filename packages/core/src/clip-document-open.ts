@@ -1,4 +1,4 @@
-import { activeCutProjectFromDocument, createDefaultProjectDocument } from './project-documents'
+import { activeCutProjectFromDocument, addBlankSharedCutToProjectDocument, createDefaultProjectDocument } from './project-documents'
 import { clipEffectiveCel, clipTrackSignature, DEFAULT_CLIP_CANVAS, type ClipDocumentState } from './clip-document'
 import { buildClipDocumentPlan } from './clip-document-plan'
 import { type ClipImportData, type ClipImportOptions } from './clip-import'
@@ -11,6 +11,17 @@ export function openClipDocument(data: ClipImportData, dataUrl: string, options:
   let document = createDefaultProjectDocument()
   document = { ...document, projectId: `clip_${crypto.randomUUID()}` }
   if (options.columns.length) document = importClipProcessTimelines(document, data, options)
+  if (!options.columns.length) {
+    const firstCut = document.activeCutId
+    const imported = data.timelines.filter(t=>options.timelineIds.includes(t.id))
+    for (const [index, time] of imported.entries()) {
+      if (index) document = addBlankSharedCutToProjectDocument(document,activeCutProjectFromDocument(document))
+      const project = activeCutProjectFromDocument(document)
+      document = updateActiveCutProjectInDocument(document,{...project,cut:{...project.cut,cut:time.name,cspTimelineName:time.name},
+        logicalSheet:{...project.logicalSheet, fps:time.fps,durationFrames:time.endFrame-time.startFrame}})
+    }
+    document = {...document,activeCutId:firstCut}
+  }
   if (options.baseProcess !== undefined) {
     const base = document.correctionLayers.find(process => process.label === options.baseProcess!.trim())
     if (!base) throw new Error('基準にする工程が見つかりません。')
@@ -27,9 +38,9 @@ export function openClipDocument(data: ClipImportData, dataUrl: string, options:
     const slot = project.cspTrackSlots.find(item => item.paperTrack === column.name.trim() && item.correctionLayerId === process?.layerId)
     return slot ? [{ slotId: slot.slotId, folderId: column.layerId }] : []
   })
-  const state: ClipDocumentState = { version: 1, nodes: data.layers ?? [], targets, canvas: data.canvas ?? { ...DEFAULT_CLIP_CANVAS },
+  const state: ClipDocumentState = { version: 1, importRole: options.role, nodes: data.layers ?? [], targets, canvas: data.canvas ?? { ...DEFAULT_CLIP_CANVAS },
     source: { fileName: data.fileName, fileHash: data.fileHash, dataUrl }, sourceTimelines: data.timelines,
-    timelineIds: Object.fromEntries(document.cuts.flatMap((cut, index) => options.columns.length && selectedTimelines[index] ? [[cut.cutId, selectedTimelines[index].id]] : [])) }
+    timelineIds: Object.fromEntries(document.cuts.flatMap((cut, index) => selectedTimelines[index] ? [[cut.cutId, selectedTimelines[index].id]] : [])) }
   document = { ...document, clipDocument: state, registeredCells: { ...document.registeredCells, bindings: document.registeredCells.bindings.map(binding => {
     const target = targets.find(item => item.slotId === binding.slotId)
     const cel = target && clipEffectiveCel(state, target.folderId, binding.cspCellName)

@@ -39,6 +39,38 @@ function fixture() {
 }
 
 describe('independent process timing', () => {
+  it('links only an explicitly selected correction to its base exposure and retains the link on reload', async () => {
+    const { followBaseExposure, synchronizeFollowedExposures, clipTrackExposures, heldClipKey } = await import('./clip-timeline-workspace')
+    const { project, correction, base, document } = fixture()
+    const { setBaseTimingProcess } = await import('./process-timing')
+    const linked = followBaseExposure(setBaseTimingProcess(project, base), correction, 'A', 'cell', 7, true)
+    expect(timingForProcess(linked.logicalSheet, correction).events.map(e=>e.frame)).toEqual([1,5])
+    const working = selectTimingProcess(linked,base)
+    const moved = synchronizeFollowedExposures({ ...working,logicalSheet:{ ...working.logicalSheet,events:working.logicalSheet.events.map(e=>e.frame===5?{...e,frame:9}:e) } })
+    const tracks = clipTrackExposures(moved,document.activeCutId,'cell')
+    expect(tracks.map(t=>heldClipKey(t.frames,8)?.value)).toEqual(['002','002'])
+    const reopened=activeCutProjectFromDocument(updateActiveCutProjectInDocument(document,moved))
+    expect(timingForProcess(reopened.logicalSheet,correction).events[1].followBaseEventId).toBeTruthy()
+  })
+  it('edits unmapped tracks across reload and removes one common correction key without changing the base', async () => {
+    const { setTrackExposure, clipTrackExposures, setBaseTimingProcess } = await import('./index')
+    const { project, data, base, correction, document } = fixture()
+    const rawDoc = openClipDocument(data,'data:,',{timelineIds:['t1'],columns:[],role:'cell'})
+    const raw = setTrackExposure(activeCutProjectFromDocument(rawDoc),rawDoc.activeCutId,'a0','cell',4,undefined)
+    const saved = parseProjectDocument(updateActiveCutProjectInDocument(rawDoc,raw))
+    expect(buildClipRegistrationPlan(saved,'cell').timelines[0].tracks).toEqual([{folderId:'a0',frames:[{frame:0,value:'001'}],labels:undefined}])
+    const working = selectTimingProcess(setBaseTimingProcess(project,base),base)
+    const common = {...working,logicalSheet:{...working.logicalSheet,processTimings:undefined}}
+    const cut = document.activeCutId
+    const before = clipTrackExposures(common,cut,'cell')
+    const target = before.find(t=>t.slot?.correctionLayerId===correction)!
+    const changed = setTrackExposure(common,cut,target.node.id,'cell',4,undefined)
+    const tracks = clipTrackExposures(changed,cut,'cell')
+    expect(tracks.find(t=>t.node.id===target.node.id)?.frames.map(f=>f.frame)).toEqual([0])
+    expect(tracks.find(t=>t.node.id!==target.node.id)).toEqual(before.find(t=>t.node.id!==target.node.id))
+    const shifted = applyCutTimelineFrameEdit(changed,{kind:'insert',atFrame:2,frameCount:2})
+    expect(Object.values(shifted.logicalSheet.directClipKeys!)[0]).toEqual([{frame:6,value:null,remove:true}])
+  })
   it('reports a missing column correspondence when explicitly comparing against the base sheet', () => {
     const { project, correction } = fixture()
     const slot = project.cspTrackSlots.find(item => item.paperTrack === 'A' && item.correctionLayerId === correction)!
@@ -53,11 +85,16 @@ describe('independent process timing', () => {
     const marked = setTimingSpecialEvent(selectTimingProcess(project, base), 'A', 12, 'reverse', 'cell')
     expect(processTimingDifferences(marked).map(item => [item.frameStart, item.frameEnd])).toEqual([[5, 6], [12, 12]])
   })
-  it('blocks export of an unresolved mapping or cel rather than silently producing blanks', () => {
+  it('blocks export of an unresolved mapping or cel and reports missing assignments during preview', async () => {
+    const { buildClipPreviewPlan } = await import('./clip-document-plan')
     const { document, project, base } = fixture()
     const selected = selectTimingProcess(project, base), slot = project.cspTrackSlots.find(slot => slot.paperTrack === 'A' && slot.correctionLayerId === base)!
     expect(() => buildClipRegistrationPlan(updateActiveCutProjectInDocument(document, unsetClipTarget(selected, slot.slotId)), 'cell')).toThrow('登録先が未設定')
-    expect(() => buildClipRegistrationPlan(updateActiveCutProjectInDocument(document, createOrSetEvent(selected, 'A', 15, 'cell').project), 'cell')).toThrow('セルが未登録')
+    const unassigned = updateActiveCutProjectInDocument(document, createOrSetEvent(selected, 'A', 15, 'cell').project)
+    expect(() => buildClipRegistrationPlan(unassigned, 'cell')).toThrow('セルが未登録')
+    const preview = buildClipPreviewPlan(unassigned,'cell')
+    expect(preview.warnings.join(' ')).toContain('15コマ目')
+    expect(preview.plan.timelines[0].tracks.some(t=>t.frames.some(k=>k.frame===14 && k.value===null))).toBe(true)
   })
   it('suggests full ancestry without a fixed process taxonomy, and shares only the paper column', () => {
     const { columns, project, base, correction } = fixture()

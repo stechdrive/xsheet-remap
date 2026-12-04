@@ -40,7 +40,7 @@ describe('Pages cache policy', () => {
     expect(isBundledClipSeed('assets/company.clip', CLIP_SEED_SHA256)).toBe(false)
   })
 
-  it.each(['psd-text', 'clip-preview.worker', 'clip-document.worker', 'license-data'])('loads %s on demand and changes its cache revision with its bytes', async name => {
+  it.each(['psd-text', 'clip-preview.worker', 'clip-document.worker', 'ClipPlaybackDock', 'ClipTrackSheet', 'timeline-frame-session', 'license-data'])('loads %s on demand and changes its cache revision with its bytes', async name => {
     const file = `assets/${name}-a1.js`
     const plan = (sha: string) => createPagesCachePlan('0.1.1', [
       { path: 'index.html', bytes: 20, sha256: APP_SHA },

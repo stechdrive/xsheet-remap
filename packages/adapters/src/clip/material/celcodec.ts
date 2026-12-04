@@ -180,6 +180,8 @@ const messages: Partial<Record<DiagnosticCode, string>> = {
   "INVALID_TEXTURE_DIMENSIONS": "テクスチャの寸法が不正です",
   "APPROXIMATE_TEXTURE_EFFECTS": "紙質の明度・コントラスト・濃度変動など、一部の効果を近似しました",
   "LIMIT_VECTOR_SURFACE": "ベクター描画用メモリが上限を超えました",
+  "APPROXIMATE_COMPOSITING": "合成の色や透明度に端数差が生じる場合があります",
+  "APPROXIMATE_FRAME_TRANSFORM": "変形後の輪郭を近似描画しています",
   "MISSING_MATERIAL": "素材画像を復元できません。このレイヤーの描画は出力に含まれません"
 }
 export function codecMessage(code: DiagnosticCode, data?: ClipDiagnostic['data']): string {

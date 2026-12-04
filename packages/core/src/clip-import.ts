@@ -19,7 +19,17 @@ export interface ClipImportNode {
 }
 /** A trimmed clip may expose a held cel at its start without assigning that cel on the frame. */
 export interface ClipImportTrackLabel extends ClipTrackLabel { coversHeldCel?: true }
+export interface ClipMotionTrack {
+  id: number
+  uuid: string
+  layerId: string
+  kind: number
+  clips: { start: number; end: number; curves: { property: string; axis?: string; unit: string; keys: { frame: number; value: number; interpolation?: string }[] }[] }[]
+  warning?: string
+}
 export interface ClipImportTimeline {
+  motionTracks?: ClipMotionTrack[]
+  currentFrame?: number
   id: string
   name: string
   fps: number
